@@ -55,10 +55,34 @@ static void test_array_param_emits_item_type(void)
     json_decref(schema);
 }
 
+static void test_array_param_emits_object_items(void)
+{
+    static const struct tool_param item_params[] = {
+        {.name = "key", .type = "string", .required = 1},
+        {.name = "force", .type = "boolean"},
+    };
+    static const struct tool_param params[] = {
+        {.name = "entries", .type = "array", .item_params = item_params, .n_item_params = 2},
+    };
+    struct tool_def def = {.name = "batch", .params = params, .n_params = 1};
+    json_t *schema = tool_schema_build(&def);
+
+    json_t *entries = json_object_get(json_object_get(schema, "properties"), "entries");
+    json_t *items = json_object_get(entries, "items");
+    EXPECT_STR_EQ(json_string_value(json_object_get(items, "type")), "object");
+    json_t *key = json_object_get(json_object_get(items, "properties"), "key");
+    EXPECT_STR_EQ(json_string_value(json_object_get(key, "type")), "string");
+    json_t *required = json_object_get(items, "required");
+    EXPECT(json_array_size(required) == 1);
+    EXPECT_STR_EQ(json_string_value(json_array_get(required, 0)), "key");
+    json_decref(schema);
+}
+
 int main(void)
 {
     test_empty_def_yields_object_schema();
     test_primitive_params();
     test_array_param_emits_item_type();
+    test_array_param_emits_object_items();
     T_REPORT();
 }

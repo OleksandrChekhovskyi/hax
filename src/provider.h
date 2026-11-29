@@ -126,6 +126,8 @@ struct tool_param {
     const char *name;
     const char *type;      /* JSON Schema primitive: "string", "integer", "boolean", or "array" */
     const char *item_type; /* element type when `type` is "array" */
+    const struct tool_param *item_params; /* when set, elements are objects with these properties */
+    size_t n_item_params;
     const char *description;
     int required;
     long minimum;

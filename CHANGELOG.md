@@ -17,6 +17,9 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 ### Changed
 
+- The `edit` tool can also make several replacements to one file in a call, applied in order and
+  all or none. Models that made one edit per turn, GPT models especially, now change a file in
+  fewer turns, and models that edited through Python scripts edit natively, so you see diffs.
 - Prompt guidance favors separate tool calls over unrelated shell commands chained into one, so
   each step shows on its own in the conversation and is easier to follow and steer.
 - The bell rings only when hax finishes or stops after the terminal window lost focus; in tmux,
