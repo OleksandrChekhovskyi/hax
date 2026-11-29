@@ -3,6 +3,7 @@
 
 #include "agent_stream.h"
 #include "harness.h"
+#include "item.h"
 #include "provider.h"
 #include "turn.h"
 #include "transport/api_error.h"

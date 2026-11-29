@@ -3,7 +3,6 @@
 #include <stddef.h>
 
 #include "harness.h"
-#include "provider.h"
 #include "tool_schema.h"
 
 static void test_empty_def_yields_object_schema(void)

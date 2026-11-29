@@ -4,7 +4,9 @@
 
 #include "catalog.h"
 #include "harness.h"
+#include "item.h"
 #include "provider.h"
+#include "tool_schema.h"
 #include "providers/chat_body.h"
 #include "providers/wire.h"
 

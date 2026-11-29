@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "buf.h"
+#include "item.h"
 #include "provider.h"
 #include "xalloc.h"
 

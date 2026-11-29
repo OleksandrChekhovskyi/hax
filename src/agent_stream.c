@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "agent_usage.h"
+#include "item.h"
 #include "provider.h"
 #include "turn.h"
 #include "xalloc.h"

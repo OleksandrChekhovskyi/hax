@@ -4,8 +4,6 @@
 #include <jansson.h>
 #include <stddef.h>
 
-#include "provider.h"
-
 static json_t *object_schema(const struct tool_param *params, size_t n_params)
 {
     json_t *properties = json_object();

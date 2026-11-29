@@ -17,7 +17,7 @@
 
 #include "config.h"
 #include "diag.h"
-#include "provider.h"
+#include "item.h"
 #include "session_prune.h"
 #include "version.h"
 #include "xalloc.h"

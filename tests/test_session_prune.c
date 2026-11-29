@@ -8,7 +8,7 @@
 #include <sys/stat.h>
 
 #include "harness.h"
-#include "provider.h"
+#include "item.h"
 #include "session.h"
 #include "session_prune.h"
 #include "xalloc.h"

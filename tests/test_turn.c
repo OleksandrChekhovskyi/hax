@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "harness.h"
+#include "item.h"
 #include "provider.h"
 #include "turn.h"
 

@@ -5,8 +5,8 @@
 
 #include "buf.h"
 #include "config.h"
-#include "provider.h"
 #include "tool.h"
+#include "tool_schema.h"
 #include "xalloc.h"
 #include "text/fmt.h"
 #include "tools/task_registry.h"

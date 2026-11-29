@@ -4,7 +4,8 @@
 #include <string.h>
 
 #include "harness.h"
-#include "provider.h"
+#include "item.h"
+#include "tool_schema.h"
 #include "transcript.h"
 #include "system/locale.h"
 #include "terminal/ansi.h"

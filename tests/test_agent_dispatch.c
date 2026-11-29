@@ -6,8 +6,8 @@
 
 #include "agent_dispatch.h"
 #include "harness.h"
+#include "item.h"
 #include "output.h"
-#include "provider.h"
 #include "tool.h"
 #include "xalloc.h"
 #include "render/disp.h"

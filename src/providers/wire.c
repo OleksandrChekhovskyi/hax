@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <strings.h>
 
+#include "item.h"
 #include "provider.h"
 #include "providers/anthropic_body.h"
 #include "providers/anthropic_events.h"

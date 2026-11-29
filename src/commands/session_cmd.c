@@ -10,7 +10,6 @@
 #include "catalog.h"
 #include "config.h"
 #include "model_meta.h"
-#include "provider.h"
 #include "session.h"
 #include "terminal/ansi.h"
 #include "terminal/ui.h"

@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "agent_core.h"
-#include "provider.h"
+#include "item.h"
 #include "tool.h"
 #include "xalloc.h"
 #include "render/ctrl_strip.h"

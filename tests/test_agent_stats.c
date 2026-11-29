@@ -8,6 +8,7 @@
 #include "agent_core.h"
 #include "agent_stats.h"
 #include "harness.h"
+#include "item.h"
 #include "model_meta.h"
 #include "provider.h"
 #include "xalloc.h"

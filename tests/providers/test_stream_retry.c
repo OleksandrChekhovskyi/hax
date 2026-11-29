@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "harness.h"
+#include "item.h"
 #include "loopback.h"
 #include "provider.h"
 #include "xalloc.h"

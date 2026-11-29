@@ -10,6 +10,7 @@
 #include "agent_usage.h"
 #include "compact_text.h"
 #include "config.h"
+#include "item.h"
 #include "model_meta.h"
 #include "provider.h"
 #include "session.h"

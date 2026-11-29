@@ -7,7 +7,9 @@
 
 #include "buf.h"
 #include "harness.h"
+#include "item.h"
 #include "provider.h"
+#include "tool_schema.h"
 #include "xalloc.h"
 #include "providers/registry.h"
 #include "transport/api_error.h"

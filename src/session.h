@@ -5,7 +5,7 @@
 #include <jansson.h>
 #include <stddef.h>
 
-#include "provider.h"
+#include "item.h"
 
 /* Append-only conversation persistence. Each session is a JSONL file under the current
  * directory's bucket in the XDG state tree. The first line is a header; subsequent lines are

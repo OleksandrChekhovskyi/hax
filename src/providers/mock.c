@@ -12,8 +12,10 @@
 
 #include "buf.h"
 #include "config.h"
+#include "item.h"
 #include "model_meta.h"
 #include "provider.h"
+#include "tool_schema.h"
 #include "xalloc.h"
 #include "providers/registry.h"
 #include "system/rand.h"

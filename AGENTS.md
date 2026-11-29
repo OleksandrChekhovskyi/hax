@@ -88,9 +88,10 @@ Core boundaries:
 
 - Keep shared primitives in small focused modules; there is no catch-all `util`. Extend the
   module whose contract a new helper fits, or give it a focused module of its own.
-- The canonical conversation state is the flat, provider-independent `struct item` log owned by
-  `struct agent_session`. Compaction appends a summary seed without deleting prior history; build
-  model-visible windows with `agent_session_context()` rather than slicing the raw log.
+- The canonical conversation state is the flat, provider-independent `struct item` log
+  (`src/item.h`) owned by `struct agent_session`. Compaction appends a summary seed without
+  deleting prior history; build model-visible windows with `agent_session_context()` rather than
+  slicing the raw log.
 - Provider adapters own native API protocols and wire JSON; shared transport owns HTTP/SSE
   mechanics. Adapters serialize `struct context` and emit provider-independent
   `struct stream_event`; agent behavior must not depend on native response shapes.

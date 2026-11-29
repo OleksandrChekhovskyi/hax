@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 #include "harness.h"
+#include "item.h"
 #include "provider.h"
 #include "providers/anthropic_body.h"
 #include "providers/chat_body.h"

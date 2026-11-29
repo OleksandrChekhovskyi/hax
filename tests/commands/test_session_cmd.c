@@ -5,8 +5,8 @@
 #include "agent.h"
 #include "agent_core.h"
 #include "harness.h"
+#include "item.h"
 #include "output.h"
-#include "provider.h"
 #include "xalloc.h"
 #include "commands/session_cmd.h"
 

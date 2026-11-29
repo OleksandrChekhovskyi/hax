@@ -3,8 +3,8 @@
 #include <stddef.h>
 #include <stdlib.h>
 
-#include "provider.h"
 #include "tool.h"
+#include "tool_schema.h"
 #include "xalloc.h"
 #include "system/fs.h"
 #include "system/path.h"

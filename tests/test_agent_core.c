@@ -5,6 +5,7 @@
 
 #include "agent_core.h"
 #include "harness.h"
+#include "item.h"
 #include "provider.h"
 #include "session.h"
 #include "tool.h"

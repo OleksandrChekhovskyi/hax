@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "harness.h"
+#include "item.h"
 #include "provider.h"
 #include "providers/chat_events.h"
 

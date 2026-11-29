@@ -7,7 +7,7 @@
 #include "buf.h"
 #include "compact_text.h"
 #include "harness.h"
-#include "provider.h"
+#include "item.h"
 #include "xalloc.h"
 #include "text/utf8.h"
 

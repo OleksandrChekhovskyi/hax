@@ -2,7 +2,8 @@
 #ifndef HAX_TOOL_H
 #define HAX_TOOL_H
 
-#include "provider.h"
+#include "item.h"
+#include "tool_schema.h"
 
 /* Synchronous display-only sink; bytes are borrowed for the callback. */
 typedef void (*tool_display_fn)(const char *bytes, size_t n, void *data);

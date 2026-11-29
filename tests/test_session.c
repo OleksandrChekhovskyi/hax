@@ -7,7 +7,7 @@
 #include <sys/stat.h>
 
 #include "harness.h"
-#include "provider.h"
+#include "item.h"
 #include "session.h"
 #include "xalloc.h"
 #include "system/fs.h"

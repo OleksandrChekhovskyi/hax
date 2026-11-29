@@ -5,8 +5,8 @@
 #include <unistd.h>
 
 #include "config.h"
-#include "provider.h"
 #include "tool.h"
+#include "tool_schema.h"
 #include "xalloc.h"
 #include "tools/bash_cd_strip.h"
 #include "tools/bash_classify.h"

@@ -3,7 +3,9 @@
 #include <string.h>
 
 #include "harness.h"
+#include "item.h"
 #include "provider.h"
+#include "tool_schema.h"
 #include "providers/responses_body.h"
 #include "providers/wire.h"
 

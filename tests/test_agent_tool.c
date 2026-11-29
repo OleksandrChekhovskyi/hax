@@ -4,7 +4,7 @@
 
 #include "agent_tool.h"
 #include "harness.h"
-#include "provider.h"
+#include "item.h"
 #include "tool.h"
 #include "xalloc.h"
 

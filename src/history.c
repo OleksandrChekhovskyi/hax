@@ -8,7 +8,7 @@
 #include "agent_core.h"
 #include "agent_dispatch.h"
 #include "agent_tool.h"
-#include "provider.h"
+#include "item.h"
 #include "tool.h"
 #include "xalloc.h"
 #include "render/disp.h"

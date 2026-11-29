@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "item.h"
 #include "provider.h"
 #include "tool_schema.h"
 #include "xalloc.h"

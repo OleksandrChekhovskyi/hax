@@ -10,6 +10,7 @@
 #include "compact.h"
 #include "config.h"
 #include "harness.h"
+#include "item.h"
 #include "provider.h"
 #include "session.h"
 #include "xalloc.h"

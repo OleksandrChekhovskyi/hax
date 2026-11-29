@@ -6,6 +6,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "item.h"
 #include "provider.h"
 #include "tool_schema.h"
 #include "providers/wire.h"

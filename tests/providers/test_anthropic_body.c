@@ -4,7 +4,9 @@
 #include <string.h>
 
 #include "harness.h"
+#include "item.h"
 #include "provider.h"
+#include "tool_schema.h"
 #include "providers/anthropic_body.h"
 #include "providers/wire.h"
 

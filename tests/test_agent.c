@@ -10,6 +10,7 @@
 #include "config.h"
 #include "effort.h"
 #include "harness.h"
+#include "item.h"
 #include "model_meta.h"
 #include "output.h"
 #include "provider.h"
