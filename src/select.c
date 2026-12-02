@@ -61,8 +61,7 @@ static void availability_worker(struct bg_job *job, void *arg)
     free(ctx);
 }
 
-/* When unavailable and `reason` is non-NULL, `*reason` receives an owned explanation. */
-static int def_available(const struct provider_def *def, char **reason)
+int provider_available(const struct provider_def *def, char **reason)
 {
     struct provider_availability probe;
     provider_prepare_availability(def, &probe);
@@ -122,7 +121,7 @@ struct provider *provider_autoselect(void)
 {
     /* Avoid parallel probe setup when the inexpensive default succeeds. */
     const struct provider_def *default_def = provider_default();
-    if (default_def && def_available(default_def, NULL)) {
+    if (default_def && provider_available(default_def, NULL)) {
         struct provider *provider = provider_construct(default_def);
         if (provider) {
             /* Expose the inferred provider to later selectors without persisting it. */
@@ -812,7 +811,7 @@ static struct provider_pick_result choose_provider_def(const char *current_provi
 static int recheck_available(struct agent_state *state, const struct provider_def *def)
 {
     char *unavailable_reason = NULL;
-    int available = def_available(def, &unavailable_reason);
+    int available = provider_available(def, &unavailable_reason);
     if (!available) {
         ui_note("%s is unavailable — %s", provider_display_name(def),
                 unavailable_reason ? unavailable_reason : "unavailable");

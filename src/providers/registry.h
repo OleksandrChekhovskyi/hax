@@ -139,8 +139,13 @@ int provider_offered(const struct provider_def *def);
 void provider_list_names(FILE *out);
 
 /* Build `def`'s provider — its construct override or the generic data-driven constructor —
- * and apply the shared base config (providers.<id>.sort_models). NULL on failure. */
+ * and apply the shared base config (providers.<id>.sort_models), then start warming metadata for
+ * the model it will serve first. NULL on failure. */
 struct provider *provider_construct(const struct provider_def *def);
+
+/* provider_construct without the metadata warm-up and its background request, for a provider
+ * that will serve no model. */
+struct provider *provider_construct_unwarmed(const struct provider_def *def);
 
 /* Availability for pickers and autoselect: the def's own hook, else immediate availability for
  * a construct override, else the generic data-driven check. `out` need not be initialized. */

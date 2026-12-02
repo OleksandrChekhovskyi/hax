@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "render/ctrl_strip.h"
 #include "render/progress.h"
@@ -31,9 +32,20 @@ static void format_reset_time(char *output, size_t output_size, time_t reset_at)
         strftime(output, output_size, "%a %b %d, %H:%M", &reset_tm);
 }
 
+/* A report redirected to a file or pipe stays plain text. */
+static const char *dim_open(void)
+{
+    return isatty(fileno(stdout)) ? ANSI_DIM : "";
+}
+
+static const char *dim_close(void)
+{
+    return isatty(fileno(stdout)) ? ANSI_RESET : "";
+}
+
 void usage_heading_print(const char *name, const char *const *details, size_t n_details)
 {
-    printf(ANSI_DIM "%s", name);
+    printf("%s%s", dim_open(), name);
     for (size_t i = 0; i < n_details; i++) {
         if (!details[i] || !*details[i])
             continue;
@@ -41,17 +53,22 @@ void usage_heading_print(const char *name, const char *const *details, size_t n_
         printf(" · %s", detail);
         free(detail);
     }
-    printf(ANSI_RESET "\n");
+    printf("%s\n", dim_close());
 }
 
 void usage_value_print(const char *label, const char *fmt, ...)
 {
-    printf("  " ANSI_DIM "%-*s ", USAGE_LABEL_WIDTH, label);
+    printf("  %s%-*s ", dim_open(), USAGE_LABEL_WIDTH, label);
     va_list args;
     va_start(args, fmt);
     vprintf(fmt, args);
     va_end(args);
-    printf(ANSI_RESET "\n");
+    printf("%s\n", dim_close());
+}
+
+void usage_note_print(const char *text)
+{
+    printf("  %s%s%s\n", dim_open(), text, dim_close());
 }
 
 void usage_window_print(const struct usage_window *window)
@@ -81,16 +98,18 @@ void usage_window_print(const struct usage_window *window)
         reset_width = snprintf(reset_text, sizeof(reset_text), " · resets %s", reset_time);
     int row_width = USAGE_BAR_COLUMN + USAGE_BAR_WIDTH + percent_width + reset_width;
 
-    printf("  " ANSI_DIM "%-*s" ANSI_RESET " ", USAGE_LABEL_WIDTH, label);
+    const char *dim = dim_open();
+    const char *reset = dim_close();
+    printf("  %s%-*s%s ", dim, USAGE_LABEL_WIDTH, label, reset);
     progress_bar_print(used / 100.0, USAGE_BAR_WIDTH);
     if (row_width <= display_width()) {
-        printf(ANSI_DIM "%s%s" ANSI_RESET "\n", percent_text, reset_text);
+        printf("%s%s%s%s\n", dim, percent_text, reset_text, reset);
     } else {
-        printf(ANSI_DIM "%s" ANSI_RESET "\n", percent_text);
-        printf("%*s" ANSI_DIM "resets %s", USAGE_BAR_COLUMN, "", reset_time);
+        printf("%s%s%s\n", dim, percent_text, reset);
+        printf("%*s%sresets %s", USAGE_BAR_COLUMN, "", dim, reset_time);
         if (note)
             printf(" · %s", note);
-        printf(ANSI_RESET "\n");
+        printf("%s\n", reset);
     }
 
     free(note);

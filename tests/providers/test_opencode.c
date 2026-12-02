@@ -2,9 +2,16 @@
 #include <jansson.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
+#include "config.h"
 #include "harness.h"
+#include "loopback.h"
+#include "output.h"
+#include "provider.h"
+#include "xalloc.h"
 #include "providers/opencode.h"
+#include "providers/registry.h"
 #include "providers/usage_render.h"
 
 #define WINDOWS_MAX 8
@@ -122,6 +129,76 @@ static void test_timestamp_conversion(void)
     json_decref(root);
 }
 
+struct usage_call {
+    struct provider *provider;
+    int result;
+};
+
+static void query_usage(void *user)
+{
+    struct usage_call *call = user;
+    call->result = opencode_go_query_usage(call->provider);
+}
+
+/* Query opencode-go against a server answering 403 with `body`; returns the hook's result and
+ * hands out what it printed. */
+static int query_forbidden(const char *body, char **output)
+{
+    struct loopback server = {0};
+    char *response = xasprintf("HTTP/1.1 403 Forbidden\r\nContent-Length: %zu\r\n"
+                               "Connection: close\r\n\r\n%s",
+                               strlen(body), body);
+    server.response = response;
+    *output = NULL;
+    int port = loopback_start(&server);
+    EXPECT(port > 0);
+    if (port <= 0) {
+        free(response);
+        return -2;
+    }
+
+    char base_url[64];
+    snprintf(base_url, sizeof(base_url), "http://127.0.0.1:%d", port);
+    config_set_override("providers.opencode-go.base_url", base_url);
+    config_set_override("providers.opencode-go.api_key", "sk-zen");
+    struct usage_call call = {.provider =
+                                  provider_construct_unwarmed(provider_find("opencode-go"))};
+    EXPECT(call.provider != NULL);
+    if (call.provider) {
+        *output = t_capture_stdout(query_usage, &call);
+        call.provider->destroy(call.provider);
+    }
+    config_set_override("providers.opencode-go.api_key", NULL);
+    config_set_override("providers.opencode-go.base_url", NULL);
+    loopback_stop(&server);
+    free(response);
+    return call.provider ? call.result : -2;
+}
+
+/* A key without a Go subscription is reported as such, and is not a failed report. */
+static void test_missing_subscription_is_a_report(void)
+{
+    char *output = NULL;
+    int result = query_forbidden("{\"type\":\"error\",\"error\":{\"type\":\"EntitlementError\","
+                                 "\"message\":\"OpenCode Go subscription required.\"}}",
+                                 &output);
+    EXPECT(result == 0);
+    if (output)
+        EXPECT_STR_EQ(output, "opencode-go\n  no OpenCode Go subscription on this key\n");
+    free(output);
+}
+
+/* Any other 403, such as a proxy's page, fails the fetch. */
+static void test_other_forbidden_response_fails(void)
+{
+    char *output = NULL;
+    int result = query_forbidden("<html>Forbidden</html>", &output);
+    EXPECT(result == -1);
+    if (output)
+        EXPECT(strstr(output, "failed to fetch usage from http://127.0.0.1:") != NULL);
+    free(output);
+}
+
 int main(void)
 {
     test_live_response_shape();
@@ -130,5 +207,7 @@ int main(void)
     test_unexpected_roots_yield_nothing();
     test_window_count_capped();
     test_timestamp_conversion();
+    test_missing_subscription_is_a_report();
+    test_other_forbidden_response_fails();
     T_REPORT();
 }

@@ -62,6 +62,7 @@ test_sources = [
     'commands/test_login.c',
     'commands/test_session_cmd.c',
     'commands/test_tasks.c',
+    'commands/test_usage.c',
 
     'providers/test_anthropic_body.c',
     'providers/test_anthropic_events.c',
@@ -84,6 +85,8 @@ test_sources = [
     'providers/test_responses_body.c',
     'providers/test_responses_events.c',
     'providers/test_stream_retry.c',
+    'providers/test_usage_fetch.c',
+    'providers/test_usage_render.c',
     'providers/test_wire.c',
 
     'render/test_ctrl_strip.c',
@@ -94,6 +97,7 @@ test_sources = [
     'render/test_markdown_scan.c',
     'render/test_markdown_table.c',
     'render/test_markdown_wrap.c',
+    'render/test_progress.c',
     'render/test_render_ctx.c',
     'render/test_spinner.c',
     'render/test_tool_render.c',
@@ -194,6 +198,7 @@ e2e_scenarios = [
     'repl_status',
     'repl_status_label',
     'repl_status_tools',
+    'usage',
 ]
 
 e2e_env = environment({'HAX_BIN': hax_exe.full_path()})

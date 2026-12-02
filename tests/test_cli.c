@@ -166,6 +166,32 @@ static void test_parse_json_implies_print(void)
     EXPECT(options.agent_options.json == 0);
 }
 
+static void test_parse_usage_takes_only_provider_selection(void)
+{
+    struct cli_options options;
+    char *alone[] = {"hax", "--usage", NULL};
+    EXPECT(cli_parse(2, alone, &options) == CLI_PARSE_OK);
+    EXPECT(options.usage == 1);
+
+    char *with_provider[] = {"hax", "--usage", "--provider=codex", NULL};
+    EXPECT(cli_parse(3, with_provider, &options) == CLI_PARSE_OK);
+    EXPECT(options.usage == 1);
+    EXPECT_STR_EQ(options.selection.provider, "codex");
+
+    char *with_preset[] = {"hax", "--preset=review", "--usage", NULL};
+    EXPECT(cli_parse(3, with_preset, &options) == CLI_PARSE_OK);
+    EXPECT_STR_EQ(options.selection.preset, "review");
+
+    char *with_model[] = {"hax", "--usage", "--model=m", NULL};
+    EXPECT(cli_parse(3, with_model, &options) == CLI_PARSE_ERROR);
+    char *with_print[] = {"hax", "--usage", "-p", "hi", NULL};
+    EXPECT(cli_parse(4, with_print, &options) == CLI_PARSE_ERROR);
+    char *with_continue[] = {"hax", "--usage", "--continue", NULL};
+    EXPECT(cli_parse(3, with_continue, &options) == CLI_PARSE_ERROR);
+    char *with_prompt[] = {"hax", "--usage", "hi", NULL};
+    EXPECT(cli_parse(3, with_prompt, &options) == CLI_PARSE_ERROR);
+}
+
 struct flag_call {
     const char *flag;
     enum cli_parse_result result;
@@ -502,6 +528,7 @@ int main(void)
     test_parse_rejects_missing_values_and_interactive_prompt();
     test_parse_leading_preset();
     test_parse_json_implies_print();
+    test_parse_usage_takes_only_provider_selection();
     test_parse_version_prints_and_exits();
     test_help_wraps_to_display_width();
     test_read_prompt_from_input();

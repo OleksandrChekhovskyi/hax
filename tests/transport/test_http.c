@@ -260,6 +260,32 @@ static void test_post_exposes_error_status(void)
     free(body);
 }
 
+static void test_get_any_status_exposes_error_body(void)
+{
+    struct loopback server = {
+        .response = "HTTP/1.1 403 Forbidden\r\nContent-Length: 18\r\nConnection: close\r\n\r\n"
+                    "{\"error\":\"denied\"}",
+    };
+    int port = loopback_start(&server);
+    EXPECT(port > 0);
+    if (port <= 0)
+        return;
+
+    char url[64];
+    make_url(url, sizeof(url), port);
+    char *body = NULL;
+    long status = 0;
+    int result = http_get_any_status(url, NULL, 2, 0, NULL, NULL, &body, &status);
+    loopback_stop(&server);
+
+    EXPECT(result == 0);
+    EXPECT(status == 403);
+    EXPECT(body != NULL);
+    if (body)
+        EXPECT_STR_EQ(body, "{\"error\":\"denied\"}");
+    free(body);
+}
+
 static void test_post_empty_body_is_null(void)
 {
     struct loopback server = {
@@ -290,6 +316,7 @@ int main(void)
     test_get_offers_compression();
     test_json_post();
     test_post_exposes_error_status();
+    test_get_any_status_exposes_error_body();
     test_post_empty_body_is_null();
     test_response_size_limit();
     test_sse_success();

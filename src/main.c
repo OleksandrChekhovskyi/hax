@@ -17,26 +17,31 @@
 #include "session_prune.h"
 #include "trace.h"
 #include "transcript.h"
+#include "commands/usage.h"
 #include "providers/registry.h"
 #include "system/locale.h"
 #include "terminal/theme.h"
 #include "transport/ca.h"
+
+static const struct provider_def *find_provider_def(const char *name)
+{
+    const struct provider_def *def = provider_find(name);
+    if (!def) {
+        fprintf(stderr, "hax: unknown provider '%s' (supported: ", name);
+        provider_list_names(stderr);
+        fprintf(stderr, ")\n");
+    }
+    return def;
+}
 
 static struct provider *select_initial_provider(int one_shot, int *autoselected)
 {
     const char *name = config_str("provider");
     if (name && *name) {
         int restored = strcmp(config_source("provider"), "conversation") == 0;
-        const struct provider_def *def = provider_find(name);
-        struct provider *provider = NULL;
+        const struct provider_def *def = find_provider_def(name);
+        struct provider *provider = def ? provider_construct(def) : NULL;
 
-        if (!def) {
-            fprintf(stderr, "hax: unknown provider '%s' (supported: ", name);
-            provider_list_names(stderr);
-            fprintf(stderr, ")\n");
-        } else {
-            provider = provider_construct(def);
-        }
         if (!provider && restored)
             hax_warn("'%s' is what this session was using — pass --provider/--model to "
                      "continue it elsewhere",
@@ -155,6 +160,23 @@ static void initialize_config(void)
     theme_init();
 }
 
+static int report_usage(const struct cli_options *options)
+{
+    trace_init();
+    /* Without a named provider the report covers all of them, so saved stances stay unapplied. */
+    if (!options->selection.provider && !options->selection.preset)
+        return usage_cli_run(NULL);
+
+    if (apply_run_selection(options) != 0)
+        return 1;
+    theme_init();
+    const char *name = config_str("provider");
+    if (!name || !*name) /* a preset without a provider, and none saved */
+        return usage_cli_run(NULL);
+    const struct provider_def *def = find_provider_def(name);
+    return def ? usage_cli_run(def) : 1;
+}
+
 static void initialize_run_services(const char *resume_path)
 {
     trace_init();
@@ -177,7 +199,8 @@ int main(int argc, char **argv)
         result = 0;
         goto cleanup_config;
     }
-    if (parse_result == CLI_PARSE_ERROR || cli_check_subagent_depth() != 0)
+    /* A usage report spawns nothing, so the recursion cap does not apply. */
+    if (parse_result == CLI_PARSE_ERROR || (!options.usage && cli_check_subagent_depth() != 0))
         goto cleanup_config;
     if (cli_read_prompt(&options, argc, argv, STDIN_FILENO, isatty(STDIN_FILENO),
                         CLI_INPUT_GRACE_MS, &prompt) != 0)
@@ -202,6 +225,11 @@ int main(int argc, char **argv)
         goto cleanup_config;
     }
     ca_init();
+
+    if (options.usage) {
+        result = report_usage(&options);
+        goto cleanup_curl;
+    }
 
     if (apply_run_selection(&options) != 0)
         goto cleanup_curl;

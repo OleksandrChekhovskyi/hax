@@ -121,7 +121,7 @@ int deepseek_query_usage(struct provider *provider)
 
     char *url = xasprintf("%s/user/balance", http_provider_base_url(provider));
     char **headers = http_provider_metadata_headers(provider);
-    json_t *root = usage_fetch_json(url, (const char *const *)headers, "DeepSeek");
+    json_t *root = usage_fetch_json(url, (const char *const *)headers, "DeepSeek", 0, NULL);
     string_array_free(headers);
     free(url);
     if (!root)

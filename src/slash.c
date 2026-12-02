@@ -13,7 +13,6 @@
 #include "compact.h"
 #include "config.h"
 #include "file_mention.h"
-#include "provider.h"
 #include "select.h"
 #include "session.h"
 #include "session_picker.h"
@@ -21,6 +20,7 @@
 #include "commands/login.h"
 #include "commands/session_cmd.h"
 #include "commands/tasks.h"
+#include "commands/usage.h"
 #include "render/disp.h"
 #include "render/render_ctx.h"
 #include "terminal/ansi.h"
@@ -851,17 +851,7 @@ static void run_session(const struct command_call *call)
 
 static void run_usage(const struct command_call *call)
 {
-    struct provider *provider = call->state->provider;
-    if (!provider) {
-        ui_note("no provider selected — use /provider to choose one first");
-        return;
-    }
-    if (!provider->query_usage) {
-        ui_note("/usage is not supported by the %s provider",
-                provider->name ? provider->name : "?");
-        return;
-    }
-    provider->query_usage(provider);
+    usage_command(call->state);
 }
 
 /* ---------- /login, /logout ---------- */

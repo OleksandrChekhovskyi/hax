@@ -31,6 +31,12 @@ int http_sse_post(const char *url, const char *const *headers, const char *body,
 int http_get(const char *url, const char *const *headers, long timeout_s, long max_bytes,
              http_tick_cb tick, void *tick_user, char **out, long *status_out);
 
+/* http_get, except that like http_post a completed exchange returns 0 for every HTTP status, with
+ * the body (NULL when empty) in `*out` and the status in `*status_out`, so callers can classify
+ * error payloads. Returns -1 only on transport failure or cancellation, with `*status_out` 0. */
+int http_get_any_status(const char *url, const char *const *headers, long timeout_s, long max_bytes,
+                        http_tick_cb tick, void *tick_user, char **out, long *status_out);
+
 /* Synchronous JSON POST with the same response, timeout, and size contracts as http_get.
  * Content-Type is added automatically. A NULL body sends an empty POST. */
 int http_post_json(const char *url, const char *const *headers, const char *body, size_t body_len,

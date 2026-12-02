@@ -16,6 +16,10 @@
 
 #define OPENCODE_USAGE_WINDOWS_MAX 8
 
+/* Go's usage endpoint answers a valid key without a Go subscription with 403 and
+ * {"error": {"type": "EntitlementError", ...}}. */
+#define OPENCODE_FORBIDDEN_STATUS 403
+
 /* "2026-08-21T21:14:51.969Z" → epoch seconds, or -1 on any other shape. Fractional seconds are
  * ignored. Only UTC is accepted: a nonzero offset would shift the reset time silently. */
 static time_t parse_utc_timestamp(const char *text)
@@ -97,6 +101,12 @@ char **opencode_usage_headers(const struct provider *provider)
     return headers;
 }
 
+static int names_missing_subscription(const json_t *root)
+{
+    const char *type = json_string_value(json_object_get(json_object_get(root, "error"), "type"));
+    return type && strcmp(type, "EntitlementError") == 0;
+}
+
 int opencode_go_query_usage(struct provider *provider)
 {
     if (!http_provider_has_api_key(provider)) {
@@ -106,8 +116,23 @@ int opencode_go_query_usage(struct provider *provider)
 
     char *url = xasprintf("%s/usage", http_provider_base_url(provider));
     char **headers = opencode_usage_headers(provider);
-    json_t *root = usage_fetch_json(url, (const char *const *)headers, "opencode");
+    long status = 0;
+    json_t *root = usage_fetch_json(url, (const char *const *)headers, provider->name,
+                                    OPENCODE_FORBIDDEN_STATUS, &status);
     string_array_free(headers);
+    if (status == OPENCODE_FORBIDDEN_STATUS) {
+        int no_subscription = names_missing_subscription(root);
+        json_decref(root);
+        /* An account state rather than a failure: the same key serves Zen without Go. */
+        if (no_subscription) {
+            usage_heading_print(provider->name, NULL, 0);
+            usage_note_print("no OpenCode Go subscription on this key");
+        } else {
+            ui_error("failed to fetch usage from %s", url);
+        }
+        free(url);
+        return no_subscription ? 0 : -1;
+    }
     free(url);
     if (!root)
         return -1;

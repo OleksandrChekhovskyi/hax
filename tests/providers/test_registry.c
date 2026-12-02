@@ -1,11 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 #include <jansson.h>
+#include <poll.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "catalog.h"
 #include "config.h"
 #include "diag.h"
 #include "harness.h"
+#include "loopback.h"
+#include "model_meta.h"
 #include "provider.h"
 #include "providers/anthropic_models.h"
 #include "providers/http_provider.h"
@@ -280,6 +285,38 @@ static void test_port_template(void)
     EXPECT(config_load(NULL) == 0);
 }
 
+/* Once metadata settles, no connection waits on a listener nothing accepts from. */
+static void test_unwarmed_provider_sends_no_probe(void)
+{
+    struct loopback listener = {0};
+    int port = loopback_listen(&listener);
+    EXPECT(port > 0);
+    if (port <= 0)
+        return;
+
+    char base_url[64];
+    snprintf(base_url, sizeof(base_url), "http://127.0.0.1:%d", port);
+    config_set_override("providers.opencode-go.base_url", base_url);
+    config_set_override("providers.opencode-go.api_key", "sk-go");
+    config_set_override("model", "some-model");
+
+    struct provider *provider = provider_construct_unwarmed(provider_find("opencode-go"));
+    EXPECT(provider != NULL);
+    if (provider) {
+        model_meta_wait(provider);
+        struct pollfd pending = {.fd = listener.listener_fd, .events = POLLIN};
+        EXPECT(poll(&pending, 1, 0) == 0);
+        provider->destroy(provider);
+    }
+    /* The wait starts the catalog refresh, and joins it only on shutdown. */
+    catalog_shutdown();
+
+    config_set_override("model", NULL);
+    config_set_override("providers.opencode-go.api_key", NULL);
+    config_set_override("providers.opencode-go.base_url", NULL);
+    loopback_stop(&listener);
+}
+
 int main(void)
 {
     test_default_is_highest_priority();
@@ -293,5 +330,6 @@ int main(void)
     test_def_hooks_reach_provider();
     test_port_template();
     test_pinned_def_ignores_compat_config();
+    test_unwarmed_provider_sends_no_probe();
     T_REPORT();
 }

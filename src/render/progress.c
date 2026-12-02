@@ -2,19 +2,13 @@
 #include "render/progress.h"
 
 #include <stdio.h>
+#include <unistd.h>
 
 #include "system/locale.h"
 #include "terminal/ansi.h"
 
-/* Subtle look: the whole bar renders at ANSI_DIM with contrast coming
- * from glyph density alone — "█" full block for the fill, "░"
- * light-shade for the empty track. Whole-cell resolution: rounding
- * `frac * width` to the nearest cell keeps the boundary uniform with
- * the rest of the fill (sub-cell partial blocks like "▊" rendered at
- * the same intensity as "█" still read as visually distinct in most
- * terminals — too thin a glyph to blend cleanly). The intent is for
- * /usage and similar status output to recede behind conversation
- * text. No brackets either, for the same reason. */
+/* No partial blocks such as "▊": beside full ones they read as a distinct glyph rather than part
+ * of the fill. No brackets either, which would make the bar stand out. */
 void progress_bar_print(double frac, int width)
 {
     if (frac < 0)
@@ -25,8 +19,10 @@ void progress_bar_print(double frac, int width)
         width = 1;
 
     int filled = (int)(frac * width + 0.5);
+    int styled = isatty(fileno(stdout));
 
-    fputs(ANSI_DIM, stdout);
+    if (styled)
+        fputs(ANSI_DIM, stdout);
     if (locale_have_utf8()) {
         for (int i = 0; i < filled; i++)
             fputs("\xe2\x96\x88", stdout); /* █ full block */
@@ -38,8 +34,7 @@ void progress_bar_print(double frac, int width)
         for (int i = filled; i < width; i++)
             fputc('-', stdout);
     }
-    /* Close DIM specifically (SGR 22) instead of ANSI_RESET so any
-     * caller-level attributes (e.g. an outer color span around a row
-     * that contains the bar) survive. */
-    fputs(ANSI_BOLD_OFF, stdout);
+    /* SGR 22 rather than a full reset, so a caller's enclosing attributes survive. */
+    if (styled)
+        fputs(ANSI_BOLD_OFF, stdout);
 }

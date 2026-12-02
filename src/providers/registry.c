@@ -318,7 +318,7 @@ const struct provider_def *provider_default(void)
     return count ? defs[0] : NULL;
 }
 
-struct provider *provider_construct(const struct provider_def *def)
+struct provider *provider_construct_unwarmed(const struct provider_def *def)
 {
     struct provider *provider = def->construct ? def->construct(def) : http_provider_new(def);
     if (!provider)
@@ -327,8 +327,15 @@ struct provider *provider_construct(const struct provider_def *def)
     char *key = xasprintf("providers.%s.sort_models", def->id);
     provider->keep_model_order = !config_bool_or(key, 1);
     free(key);
-    /* Warm metadata for the model the provider will serve first; harmless without a probe
-     * hook. */
+    return provider;
+}
+
+struct provider *provider_construct(const struct provider_def *def)
+{
+    struct provider *provider = provider_construct_unwarmed(def);
+    if (!provider)
+        return NULL;
+    /* Warming does nothing for a provider without a probe hook. */
     const char *configured_model = config_str("model");
     model_meta_refresh(provider, configured_model && *configured_model ? configured_model
                                                                        : provider->default_model);

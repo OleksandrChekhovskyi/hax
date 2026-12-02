@@ -4,6 +4,7 @@
 
 struct agent_state;
 struct provider;
+struct provider_def;
 struct model_info;
 struct catalog_entry;
 struct completion;
@@ -53,6 +54,10 @@ void select_tint_choices(struct completion *choices);
  * NULL when there is nothing to describe. */
 char *model_desc_line(const struct model_info *model, const struct catalog_entry *configured,
                       const struct catalog_entry *catalog);
+
+/* Whether `def` is configured and, for a probed local server, reachable; probing blocks on the
+ * network. When unavailable and `reason` is non-NULL, `*reason` receives an owned explanation. */
+int provider_available(const struct provider_def *def, char **reason);
 
 /* Return the first available provider in autoselect priority order, newly constructed, or NULL. */
 struct provider *provider_autoselect(void);

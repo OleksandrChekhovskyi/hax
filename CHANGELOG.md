@@ -12,6 +12,9 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 - Terminals that show program status (OSC 7501) now see whether hax is working, waiting for you,
   done, or failed, and can mark the tab that needs you. The new `program_status` setting turns this
   off.
+- `hax --usage` prints account usage without starting the REPL: for every provider with credentials
+  that reports usage, or for the one `--provider` or `--preset` names. It exits nonzero when a
+  report fails.
 - `hax -p` accepts piped input alongside a prompt and adds it as context, as in
   `gh pr diff 123 | hax -p "any issues?"`.
 
@@ -31,6 +34,8 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 ### Fixed
 
+- `/usage` on `opencode-go` says when the API key has no Go subscription, instead of a generic
+  fetch failure.
 - Compaction recovers when a reply fills the context window, as on a local server with a small
   context, instead of failing with "response incomplete: length".
 

@@ -14,7 +14,6 @@
 #include "providers/codex_auth.h"
 #include "providers/http_provider.h"
 #include "providers/usage_render.h"
-#include "terminal/ansi.h"
 #include "terminal/ui.h"
 #include "transport/http.h"
 
@@ -184,7 +183,7 @@ int codex_query_usage(struct provider *provider)
         print_usage_window("primary", json_object_get(rate_limit, "primary_window"));
         print_usage_window("secondary", json_object_get(rate_limit, "secondary_window"));
     } else {
-        printf("  " ANSI_DIM "no rate-limit windows reported for this plan" ANSI_RESET "\n");
+        usage_note_print("no rate-limit windows reported for this plan");
     }
 
     json_decref(root);

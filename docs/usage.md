@@ -27,6 +27,7 @@ git diff | hax -p "review"       # one-shot prompt with piped context
 hax -c                           # continue the latest session here
 hax --resume                     # pick a session for this directory
 hax --resume=ID -p "continue"    # resume non-interactively
+hax --usage                      # account usage across providers
 ```
 
 | Option | Purpose |
@@ -42,6 +43,7 @@ hax --resume=ID -p "continue"    # resume non-interactively
 | `--model=ID` | Select a model for this run. |
 | `--effort=LEVEL` | Select reasoning effort for this run. |
 | `--preset=NAME` | Apply a named preset; explicit provider/model/effort flags still win. `hax NAME` is a shortcut for it. |
+| `--usage` | Print account usage, as `/usage` does, and exit. Reports on the provider `--provider` or `--preset` selects, or else on every provider that reports usage and has credentials. |
 | `-h`, `--help` | Show current CLI help. |
 | `-v`, `--version` | Show the version. |
 
@@ -285,11 +287,14 @@ faster and cheaper in one conversation.
 
 ## Context, compaction, and usage
 
-After a turn, hax shows elapsed time, current context use, and spend when the provider or model
-metadata can supply it. A `~` marks estimated cost. `/session` shows the conversation's totals,
-including undone user turns and retried requests, with a token row per model when models were
-switched; a resumed session shows the same totals. `/usage` asks the provider for account-level
-usage when supported. One-shot runs put equivalent stats on stderr.
+When hax finishes working on a prompt, it shows how long that took, the current context use, and
+the conversation's spend so far, as far as the provider or model metadata can supply them. A `~`
+marks estimated cost. One-shot runs print the same line on stderr when they finish.
+
+`/session` shows the conversation's totals, including undone user turns and retried requests, with
+a token row per model when models were switched; a resumed session shows the same totals. `/usage`
+asks the provider for account-level usage, such as subscription limits or remaining credit, when
+supported; `hax --usage` does the same without starting a conversation.
 
 Automatic compaction summarizes the older part of the conversation as it nears a known context
 window: at 85%, or earlier on a small window to leave room for the summary. It runs only when the

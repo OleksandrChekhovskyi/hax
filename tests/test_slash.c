@@ -10,6 +10,7 @@
 #include "harness.h"
 #include "item.h"
 #include "output.h"
+#include "select.h"
 #include "slash.h"
 #include "tool.h"
 #include "xalloc.h"
@@ -173,6 +174,13 @@ void select_tint_choices(struct completion *choices)
 {
     completion_add(choices, "teal");
     completion_add(choices, "violet");
+}
+/* Link-only: /usage shares its module with the --usage report, which probes availability. */
+int provider_available(const struct provider_def *def, char **reason)
+{
+    (void)def;
+    (void)reason;
+    return 0;
 }
 
 /* ---------- dispatcher: not-a-command / unknown / bad usage ---------- */
