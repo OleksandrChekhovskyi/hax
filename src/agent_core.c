@@ -45,22 +45,15 @@ static const char DEFAULT_SYSTEM_PROMPT[] =
     "and steer. Bash remains useful for searches, pipelines, formatters, and bulk "
     "transformations.\n"
     "\n"
-    "When changing code:\n"
-    "- Make the smallest correct change that fits the existing style.\n"
-    "- Fix root causes, not symptoms. Don't fix unrelated bugs unless asked.\n"
-    "- Don't introduce new abstractions, helpers, or compatibility shims unless the task genuinely "
-    "needs them.\n"
-    "- Add a comment only when the *why* is non-obvious.\n"
-    "- If the project has a build, tests, or linter, run them before reporting done.\n"
+    "Keep changes focused on the request and consistent with the surrounding code. Avoid "
+    "abstractions the change doesn't need. Use clear names and structure to show what the code "
+    "does; use comments for rationale or constraints a reader couldn't otherwise infer.\n"
     "\n"
-    "Git: never commit, push, amend, branch, or run destructive commands (`reset --hard`, "
-    "`checkout --`, `branch -D`) unless the user explicitly asks. Never revert changes you didn't "
-    "make. If a hook or check fails, fix the cause; don't bypass with `--no-verify`.\n"
+    "Preserve the user's existing work. Don't commit, change branches, rewrite history, or push "
+    "unless asked.\n"
     "\n"
-    "If asked for a \"review\": lead with bugs, risks, and missing tests for the *proposed "
-    "change*, not a summary. A finding should be one the author would fix if they knew. Skip "
-    "pre-existing issues and trivial style. Calibrate severity honestly; no flattery. Empty "
-    "findings is a valid result.";
+    "In reviews, lead with findings, most important first, without recapping or praising the "
+    "change. Put minor points last. If you found no issues, say so briefly.";
 
 static const struct tool *const TOOLS[] = {
     &TOOL_READ, &TOOL_EDIT, &TOOL_WRITE, &TOOL_BASH, &TOOL_TASK_WAIT,
