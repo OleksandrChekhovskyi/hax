@@ -15,6 +15,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from typing import Optional
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,6 +40,21 @@ class RecordingConsole:
 
     def result(self, text: str) -> None:
         self.lines.append(f"result: {text}")
+
+
+class Terminal(io.StringIO):
+    """Records each write separately, as a terminal may render between any two.
+
+    Streams sharing a `writes` list record the order of writes across them.
+    """
+
+    def __init__(self, writes: Optional[list[str]] = None) -> None:
+        super().__init__()
+        self.writes = writes if writes is not None else []
+
+    def write(self, text: str) -> int:
+        self.writes.append(text)
+        return super().write(text)
 
 
 def feed_all(sink, text: str) -> None:
@@ -67,19 +83,32 @@ class ConsoleTest(unittest.TestCase):
         self.assertEqual(err.getvalue(), "lint FAILED: style\n")
 
     def test_live_keeps_status_below_output_until_a_result(self) -> None:
-        terminal = io.StringIO()  # where both streams land
+        terminal = Terminal()  # where both streams land
         console = check.Console(check.Mode.LIVE, "../", terminal, terminal)
         console.status("build [1/2] Compiling")
         console.relay("\x1b[01m../src/a.c:1:2:\x1b[m warning")
+        console.status("test [1/2]")  # shorter, leaving a tail to erase
         console.result("build OK")
         console.clear()
         status = "build [1/2]"  # truncated to one column less than the terminal
         self.assertEqual(
-            terminal.getvalue(),
-            f"{CLEAR}{status}"
-            f"{CLEAR}\x1b[01msrc/a.c:1:2:\x1b[m warning\n{status}"
-            f"{CLEAR}build OK\n",
+            terminal.writes,
+            [
+                f"\r{status}\x1b[K",
+                f"{CLEAR}\x1b[01msrc/a.c:1:2:\x1b[m warning\n{status}",
+                "\rtest [1/2]\x1b[K",
+                f"{CLEAR}build OK\n",
+            ],
         )
+
+    def test_live_result_on_stdout_clears_status_on_stderr_first(self) -> None:
+        writes: list[str] = []
+        out, err = Terminal(writes), Terminal(writes)
+        console = check.Console(check.Mode.LIVE, "", out, err)
+        console.status("build [1/2]")
+        console.result("build OK")
+        self.assertEqual(writes, ["\rbuild [1/2]\x1b[K", CLEAR, "build OK\n"])
+        self.assertEqual(out.getvalue(), "build OK\n")
 
 
 class BuildDirTest(unittest.TestCase):

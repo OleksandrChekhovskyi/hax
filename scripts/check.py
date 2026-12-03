@@ -151,13 +151,26 @@ class Console:
             self._write(self.err, "")
 
     def _write(self, stream: TextIO, text: str) -> None:
-        if self.mode is Mode.LIVE:
+        if self.mode is not Mode.LIVE:
+            stream.write(text)
+            stream.flush()
+            return
+        # The terminal may render between any two writes, so each frame goes out as one, and a
+        # status update draws over the old status before erasing what is left of it. Stopping
+        # short of the last column keeps the status from wrapping, which would strand it above \r.
+        status = self.status_text[: self._width() - 1]
+        if not text:
+            frame = f"\r{status}\x1b[K"
+        elif stream is self.err:
+            frame = f"\r\x1b[K{text}{status}"
+        else:
             self.err.write("\r\x1b[K")
             self.err.flush()
-        stream.write(text)
-        stream.flush()
-        if self.mode is Mode.LIVE and self.status_text:
-            self.err.write(self.status_text[: self._width() - 1])
+            stream.write(text)
+            stream.flush()
+            frame = status
+        if frame:
+            self.err.write(frame)
             self.err.flush()
 
     def _width(self) -> int:
