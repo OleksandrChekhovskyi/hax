@@ -73,10 +73,9 @@ make install              # optional; may prompt for sudo
 `jansson`, `meson`, `ninja`, and `pkg-config` — plus `fzf`, which hax uses for `@file`
 completion when available. On other platforms, install those packages by hand and run `make`.
 
-For hacking on hax, `make symlink` links the freshly built binary into `~/.local/bin` so it
-stays on `PATH` across rebuilds. `make tests` additionally needs `tmux`, which drives the
-interactive scenarios (`scripts/install_deps.sh tests` installs it), and `make lint` needs
-`clang-format` and `clang-tidy` (`scripts/install_deps.sh lint` installs them).
+To run the latest source, `make symlink` links the built binary into `~/.local/bin`, so each
+`git pull && make` updates the `hax` on your `PATH`. To work on hax itself, see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 The examples below use `hax` as if it is on `PATH`; after a plain build, use `./build/hax`.
 

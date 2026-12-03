@@ -22,6 +22,8 @@ obvious corrections do not need prior discussion.
 
 [`AGENTS.md`](AGENTS.md) is the working reference for build, test, style, and architecture; the
 [README](README.md#from-source) covers installing the build dependencies.
+`scripts/install_deps.sh tests` adds what `make tests` needs, and `scripts/install_deps.sh lint`
+what `make lint` needs, on the platforms that support the lint toolchain.
 
 Do not submit first-pass agent output. Before opening a pull request:
 
