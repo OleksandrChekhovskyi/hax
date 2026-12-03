@@ -50,6 +50,32 @@ static void test_last_response_skips_empty_messages(void)
     agent_session_free(&session);
 }
 
+/* An empty send after a marked stop appends CONTINUE_MARKER as a user item,
+ * but it is not a prompt: it extends the turn already counted. Counting it
+ * would inflate the history banner and offer /undo a revert point the user
+ * never typed. */
+static void test_continue_marker_is_not_a_user_turn(void)
+{
+    struct agent_session session = {0};
+    agent_session_add_user(&session, "first");
+    agent_session_add_continuation(&session);
+    agent_session_append(
+        &session, (struct item){.kind = ITEM_ASSISTANT_MESSAGE, .text = xstrdup("r1 continued")});
+    agent_session_add_user(&session, "second");
+
+    EXPECT(agent_user_turn_count(&session) == 2);
+    EXPECT_STR_EQ(agent_user_turn_text(&session, 0), "first");
+    EXPECT_STR_EQ(agent_user_turn_text(&session, 1), "second");
+
+    /* The same text typed by hand is a prompt like any other — provenance is
+     * the item's flag, not its bytes, so a user who writes "[continue]" gets a
+     * turn they can /undo back to. */
+    agent_session_add_user(&session, CONTINUE_MARKER);
+    EXPECT(agent_user_turn_count(&session) == 3);
+    EXPECT_STR_EQ(agent_user_turn_text(&session, 2), CONTINUE_MARKER);
+    agent_session_free(&session);
+}
+
 static void test_find_tool(void)
 {
     EXPECT(agent_find_tool("read") == &TOOL_READ);
@@ -934,6 +960,7 @@ int main(void)
 {
     test_session_append();
     test_last_response_skips_empty_messages();
+    test_continue_marker_is_not_a_user_turn();
     test_find_tool();
     test_set_tools_replaces_and_restores();
     test_build_system_prompt_raw();

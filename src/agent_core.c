@@ -479,6 +479,39 @@ long agent_session_last_context_tokens(const struct agent_session *session)
     return last_context_tokens(&window, NULL);
 }
 
+int agent_user_turn_item_index(const struct agent_session *session, size_t turn_index,
+                               size_t *item_index_out)
+{
+    size_t turns_seen = 0;
+    for (size_t i = 0; i < session->n_items; i++) {
+        if (item_is_typed_prompt(&session->items[i])) {
+            if (turns_seen == turn_index) {
+                *item_index_out = i;
+                return 0;
+            }
+            turns_seen++;
+        }
+    }
+    return -1;
+}
+
+size_t agent_user_turn_count(const struct agent_session *session)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < session->n_items; i++)
+        if (item_is_typed_prompt(&session->items[i]))
+            count++;
+    return count;
+}
+
+const char *agent_user_turn_text(const struct agent_session *session, size_t turn_index)
+{
+    size_t item_index;
+    if (agent_user_turn_item_index(session, turn_index, &item_index) != 0)
+        return NULL;
+    return session->items[item_index].text;
+}
+
 const char *agent_session_last_response(const struct agent_session *session, size_t from)
 {
     for (size_t i = session->n_items; i > from; i--) {

@@ -173,6 +173,17 @@ void agent_session_prepare_resumed(struct agent_session *session, struct provide
  * describes the summarized request rather than the fresh seed's window, is ignored. */
 long agent_session_last_context_tokens(const struct agent_session *session);
 
+/* Count typed user prompts; synthetic compaction and continuation messages are excluded. */
+size_t agent_user_turn_count(const struct agent_session *session);
+
+/* Store the item index of a zero-based user turn in *item_index_out. Returns 0, or -1 when out of
+ * range. */
+int agent_user_turn_item_index(const struct agent_session *session, size_t turn_index,
+                               size_t *item_index_out);
+
+/* Return borrowed prompt text for a zero-based user turn, or NULL when out of range. */
+const char *agent_user_turn_text(const struct agent_session *session, size_t turn_index);
+
 /* Text of the newest non-empty assistant message at item index `from` or later, borrowed from the
  * session, or NULL. */
 const char *agent_session_last_response(const struct agent_session *session, size_t from);

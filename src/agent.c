@@ -633,39 +633,6 @@ void agent_resume_session(struct agent_state *state, const char *path)
     replay_user_turn(state->render, session, "resumed", state->provider);
 }
 
-static int turn_item_index(const struct agent_session *session, size_t turn_index,
-                           size_t *item_index_out)
-{
-    size_t turns_seen = 0;
-    for (size_t i = 0; i < session->n_items; i++) {
-        if (item_is_typed_prompt(&session->items[i])) {
-            if (turns_seen == turn_index) {
-                *item_index_out = i;
-                return 0;
-            }
-            turns_seen++;
-        }
-    }
-    return -1;
-}
-
-size_t agent_user_turn_count(const struct agent_session *session)
-{
-    size_t count = 0;
-    for (size_t i = 0; i < session->n_items; i++)
-        if (item_is_typed_prompt(&session->items[i]))
-            count++;
-    return count;
-}
-
-const char *agent_user_turn_text(const struct agent_session *session, size_t turn_index)
-{
-    size_t item_index;
-    if (turn_item_index(session, turn_index, &item_index) != 0)
-        return NULL;
-    return session->items[item_index].text;
-}
-
 /* Shared tail of /undo and /fork. `cut_index` is the item truncation point; `turn_index`
  * identifies the first discarded prompt to stage for recall. An undo retires the cut items, whose
  * requests this session still paid for; a fork leaves them to the source session. */
@@ -700,7 +667,7 @@ void agent_undo(struct agent_state *state, size_t turn_index)
 {
     struct agent_session *session = state->session;
     size_t cut_index;
-    if (turn_item_index(session, turn_index, &cut_index) != 0)
+    if (agent_user_turn_item_index(session, turn_index, &cut_index) != 0)
         return;
     if (cut_index > 0 && session->items[cut_index - 1].kind == ITEM_TURN_BOUNDARY)
         cut_index--;
@@ -728,7 +695,7 @@ void agent_fork(struct agent_state *state, size_t turn_index)
     if (turn_index >= agent_user_turn_count(session)) {
         cut_index = session->n_items;
     } else {
-        if (turn_item_index(session, turn_index, &cut_index) != 0)
+        if (agent_user_turn_item_index(session, turn_index, &cut_index) != 0)
             return;
         if (cut_index > 0 && session->items[cut_index - 1].kind == ITEM_TURN_BOUNDARY)
             cut_index--;

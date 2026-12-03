@@ -72,12 +72,6 @@ void agent_new_conversation(struct agent_state *state);
  * the current conversation unchanged, its tasks still running. */
 void agent_resume_session(struct agent_state *state, const char *path);
 
-/* Count typed user prompts; synthetic compaction and continuation messages are excluded. */
-size_t agent_user_turn_count(const struct agent_session *session);
-
-/* Return borrowed prompt text for a zero-based user turn, or NULL when out of range. */
-const char *agent_user_turn_text(const struct agent_session *session, size_t turn_index);
-
 /* Revert history and logs to before `turn_index`, staging its prompt for editor recall. The caller
  * must pass an existing user turn. A log truncation failure leaves the conversation unchanged. */
 void agent_undo(struct agent_state *state, size_t turn_index);

@@ -395,33 +395,6 @@ static void do_fork(void *user)
     agent_fork(c->state, c->turn_index);
 }
 
-/* An empty send after a marked stop appends CONTINUE_MARKER as a user item,
- * but it is not a prompt: it extends the turn already counted. Counting it
- * would inflate the history banner and offer /undo a revert point the user
- * never typed. */
-static void test_continue_marker_is_not_a_user_turn(void)
-{
-    struct fixture f;
-    fixture_init(&f);
-    add_turn(&f.session, "first", "r1");
-    agent_session_add_continuation(&f.session);
-    agent_session_append(
-        &f.session, (struct item){.kind = ITEM_ASSISTANT_MESSAGE, .text = xstrdup("r1 continued")});
-    add_turn(&f.session, "second", "r2");
-
-    EXPECT(agent_user_turn_count(&f.session) == 2);
-    EXPECT_STR_EQ(agent_user_turn_text(&f.session, 0), "first");
-    EXPECT_STR_EQ(agent_user_turn_text(&f.session, 1), "second");
-
-    /* The same text typed by hand is a prompt like any other — provenance is
-     * the item's flag, not its bytes, so a user who writes "[continue]" gets a
-     * turn they can /undo back to. */
-    agent_session_add_user(&f.session, CONTINUE_MARKER);
-    EXPECT(agent_user_turn_count(&f.session) == 3);
-    EXPECT_STR_EQ(agent_user_turn_text(&f.session, 2), CONTINUE_MARKER);
-    fixture_free(&f);
-}
-
 static void test_undo_reverts_history_and_file(void)
 {
     set_state_dir();
@@ -789,7 +762,6 @@ int main(void)
     test_apply_settings_refreshes_on_model_or_provider_change();
     test_resync_effort_follows_late_metadata();
     test_new_conversation_resets_everything();
-    test_continue_marker_is_not_a_user_turn();
     test_undo_reverts_history_and_file();
     test_undo_with_continuation_cuts_disk_and_memory_alike();
     test_fork_branches_and_switches_log();
