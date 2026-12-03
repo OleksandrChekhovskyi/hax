@@ -27,9 +27,9 @@ name needs `meson setup <dir> <options>` first.
 
 | `BUILD_DIR` | Meson options | For |
 | --- | --- | --- |
-| `build` (default) | `debugoptimized` from `meson.build` | everyday build, test, lint |
-| `build-asan` | `-Db_sanitize=address,undefined` | memory errors, undefined behavior |
-| `build-tsan` | `-Db_sanitize=thread` | data races |
+| `build` (default) | `-Ddefault_library=shared`; `debugoptimized` from `meson.build` | everyday build, test, lint |
+| `build-asan` | `-Ddefault_library=shared -Db_sanitize=address,undefined -Db_lundef=false` | memory errors, undefined behavior |
+| `build-tsan` | `-Ddefault_library=shared -Db_sanitize=thread -Db_lundef=false` | data races |
 | `build-release` | `--buildtype=release` | extra inlining warnings; run before a release |
 
 ```sh

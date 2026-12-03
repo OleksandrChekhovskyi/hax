@@ -27,6 +27,7 @@ jobs:
         include:
           - name: ubuntu
             os: ubuntu-26.04
+            install: true
           - name: ubuntu-asan
             os: ubuntu-26.04
             build_dir: build-asan
@@ -43,12 +44,17 @@ jobs:
             os: ubuntu-latest
             container: archlinux:latest
             lint: true
+          # The other jobs build the development presets' shared library; this one keeps the
+          # static link that releases ship, on musl like the Linux release.
           - name: alpine
             os: ubuntu-latest
             container: alpine:latest
+            build_dir: build-release
+            install: true
           - name: macos
             os: macos-latest
             lint: true
+            install: true
     env:
       BUILD_DIR: ${{ matrix.build_dir || 'build' }}
       # Lets install_deps.sh upgrade the whole system: containers only, never runner hosts.
@@ -65,6 +71,15 @@ jobs:
       - name: Lint
         if: ${{ matrix.lint }}
         run: make lint V=1
+      # An installed hax must run without the build directory, finding a shared build's library
+      # where it was installed; moving the build directory away exposes any path into it.
+      - name: Install
+        if: ${{ matrix.install }}
+        run: |
+          meson configure "$BUILD_DIR" --prefix="$PWD/prefix"
+          make install V=1
+          mv "$BUILD_DIR" moved-build
+          prefix/bin/hax --version
 
   # GitHub has no BSD runners: these run each step inside a QEMU guest through
   # the `cpa.sh` shell, so they cannot join the matrix above. Versions are
@@ -99,3 +114,10 @@ jobs:
         run: make V=1
       - name: Test
         run: make tests V=1
+      # As in the jobs above, under BSD make and each system's own loader.
+      - name: Install
+        run: |
+          meson configure build --prefix="$PWD/prefix"
+          make install V=1
+          mv build moved-build
+          prefix/bin/hax --version

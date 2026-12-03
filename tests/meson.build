@@ -1,11 +1,12 @@
 # Fixtures shared across tests, each a header with its implementation beside it.
-test_support = static_library('test_support',
+test_support = library('test_support',
     'harness.c',
     'late_writer.c',
     'loopback.c',
     'output.c',
     'tools/bash_fixtures.c',
     dependencies: [hax_dep],
+    override_options: environ_lib_options,
 )
 test_support_dep = declare_dependency(link_with: test_support, dependencies: [hax_dep])
 
@@ -174,6 +175,7 @@ fs = import('fs')
 test_env = environment()
 test_env.prepend('TSAN_OPTIONS', 'atexit_sleep_ms=0', separator: ':')
 
+test_objects = []
 foreach src : test_sources
     stem = fs.stem(src).substring(5)  # drop the leading 'test_'
     parent = fs.parent(src)
@@ -183,7 +185,16 @@ foreach src : test_sources
         dependencies: [test_support_dep],
     )
     test(name, exe, env: test_env)
+    test_objects += exe.extract_all_objects(recursive: false)
 endforeach
+
+# Fails the build when a test redefines a library symbol instead of using a seam.
+custom_target('symbol_overrides',
+    input: [test_support.extract_all_objects(recursive: false), test_objects],
+    output: 'symbol_overrides.stamp',
+    command: [python, files('check_symbol_overrides.py'), '@OUTPUT@', hax_lib, '@INPUT@'],
+    build_by_default: true,
+)
 
 # End-to-end scenarios: Python scripts under e2e/, one per user-facing area, driving the built
 # binary through the mock provider (see e2e/harness.py). Names mirror the C tests:

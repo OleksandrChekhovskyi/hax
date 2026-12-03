@@ -39,14 +39,16 @@ ROOT: Final = Path(__file__).resolve().parent.parent
 DEFAULT_BUILD_DIR: Final = "build"
 USAGE: Final = "usage: scripts/check.py build|test|lint [test name...]"
 
-# Setup options for the build directories that set themselves up on first use.
+# Setup options for the build directories that set themselves up on first use. Development builds
+# use a shared library so the tests don't each carry a copy of it.
+SHARED: Final = "-Ddefault_library=shared"
 PRESETS: Final = {
-    "build": [],
+    "build": [SHARED],
     # Clang links sanitizer runtimes only into executables, so b_lundef would reject any shared
     # object calling into them; meson warns about the combination at setup.
-    "build-asan": ["-Db_sanitize=address,undefined", "-Db_lundef=false"],
+    "build-asan": [SHARED, "-Db_sanitize=address,undefined", "-Db_lundef=false"],
     "build-release": ["--buildtype=release"],
-    "build-tsan": ["-Db_sanitize=thread", "-Db_lundef=false"],
+    "build-tsan": [SHARED, "-Db_sanitize=thread", "-Db_lundef=false"],
 }
 
 # Meson writes this once setup succeeds, and treats its presence as a configured build directory.
