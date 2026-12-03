@@ -56,9 +56,8 @@ as_root() {
     fi
 }
 
-# The lint toolchain is wired up only where CI exercises the clang-tidy range
-# .clang-tidy promises to stay clean for. Elsewhere, refuse rather than install
-# a version whose findings the project does not treat as failures.
+# The lint toolchain is supported only where CI checks the LLVM range
+# .clang-tidy stays clean for; elsewhere its findings are not authoritative.
 reject_lint() {
     if [ -n "$lint" ]; then
         printf 'error: the lint toolchain is not supported on %s (see .clang-tidy)\n' "$1" >&2
@@ -66,12 +65,14 @@ reject_lint() {
     fi
 }
 
-# The BSDs are selected by uname rather than os-release: OpenBSD ships no
-# such file, and reaching the sourcing below would abort the script outright.
+# ruff and ty are installed only from Homebrew and Arch, which track current releases. Elsewhere
+# `make lint` skips them with a warning rather than fail on an older release's findings.
+
+# The BSDs are selected by uname: OpenBSD has no os-release to source below.
 case "$(uname)" in
 Darwin)
     # git comes with the compilers, from the Xcode command-line tools.
-    brew install jansson meson ninja pkg-config ${tests:+tmux} ${extras:+fzf} ${lint:+llvm}
+    brew install jansson meson ninja pkg-config ${tests:+tmux} ${extras:+fzf} ${lint:+llvm ruff ty}
     exit 0
     ;;
 FreeBSD)
@@ -123,11 +124,10 @@ case "$ID ${ID_LIKE:-}" in
     ;;
 *arch*)
     arch_pkgs="gcc make curl jansson meson ninja pkgconf python"
-    arch_pkgs="$arch_pkgs ${tests:+tmux git} ${extras:+fzf} ${lint:+clang}"
-    # Disposable containers need the full sync-and-upgrade (a bare -Sy install risks a
-    # partial upgrade), but only on explicit opt-in from the CI workflow: `CI` alone also
-    # describes self-hosted runners on real machines. Elsewhere only the listed packages
-    # are installed, and syncing a stale database stays the machine owner's decision.
+    arch_pkgs="$arch_pkgs ${tests:+tmux git} ${extras:+fzf} ${lint:+clang ruff ty}"
+    # A disposable container gets the full sync-and-upgrade (a bare -Sy risks a partial
+    # upgrade), on the workflow's explicit opt-in: `CI` alone also describes self-hosted
+    # runners. Elsewhere syncing stays the machine owner's decision.
     if [ -n "${HAX_DEPS_UPGRADE:-}" ]; then
         # Official Arch container images strip the keyring's local master key, leaving
         # keyring upgrades unable to sign newly added packager keys (pacman hides the

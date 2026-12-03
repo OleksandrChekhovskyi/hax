@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Generate deterministic PNG fixtures for manual vision-pipeline tests.
 
-The default fixtures test color, layout, counting, and block-letter OCR. ``--edge``
-also creates images that the read tool must reject for exceeding dimension or byte
-limits. Filenames intentionally do not reveal their expected answers.
+The default fixtures test color, layout, counting, and block-letter OCR. ``--edge`` also creates
+images that the read tool must reject for exceeding dimension or byte limits. Filenames
+intentionally do not reveal their expected answers.
 """
 
 from __future__ import annotations
@@ -63,9 +63,7 @@ def write_png(path: Path, width: int, height: int, row_bytes: RowRenderer) -> in
     for y in range(height):
         row = row_bytes(y)
         if len(row) != expected_row_bytes:
-            raise ValueError(
-                f"row {y} has {len(row)} bytes; expected {expected_row_bytes}"
-            )
+            raise ValueError(f"row {y} has {len(row)} bytes; expected {expected_row_bytes}")
         scanlines.append(0)  # PNG filter type: none
         scanlines.extend(row)
 
@@ -99,10 +97,7 @@ def render_text_row(
     rendered = bytearray()
     for font_column in range(len(text) * 6 - 1):
         glyph_column = font_column % 6
-        pixel_on = (
-            glyph_column < 5
-            and FONT[text[font_column // 6]][font_row][glyph_column] == "1"
-        )
+        pixel_on = glyph_column < 5 and FONT[text[font_column // 6]][font_row][glyph_column] == "1"
         color = foreground_bytes if pixel_on else background_bytes
         rendered.extend(color * scale)
     return bytes(rendered)
@@ -118,11 +113,7 @@ def make_text_fixture(text: str, scale: int, margin: int) -> tuple[int, int, Row
     def row_bytes(y: int) -> bytes:
         font_row = (y - margin) // scale
         if 0 <= font_row < 7:
-            return (
-                horizontal_margin
-                + render_text_row(text, scale, font_row)
-                + horizontal_margin
-            )
+            return horizontal_margin + render_text_row(text, scale, font_row) + horizontal_margin
         return blank_row
 
     return width, height, row_bytes
@@ -149,14 +140,10 @@ def create_fixture(
     expected: str,
 ) -> None:
     size_bytes = write_png(output_dir / name, width, height, row_bytes)
-    results.append(
-        FixtureResult(name, width, height, size_bytes, prompt, expected)
-    )
+    results.append(FixtureResult(name, width, height, size_bytes, prompt, expected))
 
 
-def create_standard_fixtures(
-    output_dir: Path, results: list[FixtureResult]
-) -> None:
+def create_standard_fixtures(output_dir: Path, results: list[FixtureResult]) -> None:
     magenta_row = b"\xff\x00\xff" * 96
     create_fixture(
         output_dir,
@@ -232,12 +219,7 @@ def create_edge_fixtures(output_dir: Path, results: list[FixtureResult]) -> None
         noise = bytes(random_source.getrandbits(8) for _ in range(1100 * 3))
         font_row = (y - 105) // 170
         if 0 <= font_row < 7:
-            return (
-                noise
-                + white_pixel * 5
-                + render_text_row("HAX", 170, font_row)
-                + white_pixel * 5
-            )
+            return noise + white_pixel * 5 + render_text_row("HAX", 170, font_row) + white_pixel * 5
         return noise + white_pixel * 2900
 
     create_fixture(
@@ -257,10 +239,7 @@ def print_results(output_dir: Path, results: list[FixtureResult]) -> None:
     print(f"wrote {len(results)} fixture(s) to {output_dir}\n")
     for result in results:
         dimensions = f"{result.width}x{result.height}"
-        print(
-            f"  {result.name:<{name_width}}  {dimensions:>9}  "
-            f"{result.size_bytes:>8} bytes"
-        )
+        print(f"  {result.name:<{name_width}}  {dimensions:>9}  {result.size_bytes:>8} bytes")
         print(f"  {'':<{name_width}}  prompt: {result.prompt}")
         print(f"  {'':<{name_width}}  expect: {result.expected}\n")
 

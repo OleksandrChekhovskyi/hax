@@ -6,7 +6,7 @@ provider rejects as too large is compacted and sent again."""
 import harness
 
 
-def test_compacts_before_next_send():
+def test_compacts_before_next_send() -> None:
     """The over-threshold reply ends at the prompt; the summary runs only once a new message
     is sent, ahead of its answer."""
     term = harness.Terminal(
@@ -68,7 +68,7 @@ def test_compacts_before_next_send():
     )
 
 
-def test_esc_returns_the_unsent_message():
+def test_esc_returns_the_unsent_message() -> None:
     """An Esc during that compaction stops the send and hands the message back to the prompt."""
     term = harness.Terminal(
         """
@@ -147,7 +147,7 @@ TOOL_OUTPUT_ROWS = """
         """
 
 
-def test_rejected_request_is_compacted_and_retried():
+def test_rejected_request_is_compacted_and_retried() -> None:
     """The rejection itself never shows: the conversation is compacted and the answer follows."""
     term = harness.Terminal(OVERFLOW_THEN_SUMMARY + "text Counted.\n")
     term.wait_for("❯")
@@ -165,7 +165,7 @@ def test_rejected_request_is_compacted_and_retried():
     )
 
 
-def test_partial_reply_is_replaced():
+def test_partial_reply_is_replaced() -> None:
     """A reply cut off by the full context stays on screen above the notice, and the answer that
     follows starts over."""
     term = harness.Terminal(
@@ -207,7 +207,7 @@ def test_partial_reply_is_replaced():
     )
 
 
-def test_rejection_without_progress_is_reported():
+def test_rejection_without_progress_is_reported() -> None:
     """When the first batch after compacting is rejected too, compacting again would likely end
     the same way, so its error ends the turn."""
     term = harness.Terminal(

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Emit streaming patterns for manual testing of hax's bash-tool renderer.
 
-Run ``scripts/stream_demo.py --help`` for the available output patterns. Delay
-and count defaults are chosen to make each pattern easy to observe in a live
-hax session.
+Run ``scripts/stream_demo.py --help`` for the available output patterns. Delay and count defaults
+are chosen to make each pattern easy to observe in a live hax session.
 """
 
 from __future__ import annotations
@@ -153,9 +152,7 @@ def main() -> int:
     args = parse_args()
     mode = MODES[args.mode]
     options = DemoOptions(
-        delay_seconds=(
-            mode.default_delay_seconds if args.delay is None else args.delay
-        ),
+        delay_seconds=(mode.default_delay_seconds if args.delay is None else args.delay),
         count=mode.default_count if args.count is None else args.count,
         prefix=args.prefix or mode.default_prefix,
     )

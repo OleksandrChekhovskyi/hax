@@ -9,7 +9,7 @@ import json
 import harness
 
 
-def test_command_name():
+def test_command_name() -> None:
     """An ambiguous name extends to the shared prefix, and a completed one shows its arguments."""
     term = harness.Terminal("")
     term.wait_for("❯")
@@ -58,7 +58,7 @@ def test_command_name():
     )
 
 
-def test_argument_submits():
+def test_argument_submits() -> None:
     """A completed argument leaves a trailing space, and the line still runs as typed in full."""
     home, workdir = harness.make_home()
     config_dir = home / ".config" / "hax"

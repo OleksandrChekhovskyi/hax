@@ -12,9 +12,8 @@ jobs:
   test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    # --init gives container jobs a reaping PID 1: the task tests assert that
-    # killed orphans disappear, but GitHub runs steps beside a pause process
-    # that never reaps, so the zombies would outlive the assertions.
+    # --init gives container jobs a PID 1 that reaps: the task tests assert
+    # that killed orphans disappear, and GitHub's pause process never reaps.
     container:
       image: ${{ matrix.container }}
       options: --init
@@ -22,11 +21,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # `lint` runs where the toolchain pins the range .clang-tidy promises
-        # to stay clean for ("Debian stable's LLVM through current"): Debian
-        # stable is the old end, Arch the new end, and macOS covers Homebrew's
-        # LLVM. Alpine's musl LLVM adds a fourth variant with no coverage
-        # benefit, so it does not lint.
+        # `lint` covers the LLVM range .clang-tidy stays clean for: Debian stable (oldest),
+        # Arch (newest), and Homebrew. Alpine's musl LLVM adds no coverage. Debian stable
+        # lacks ruff and ty, so only Arch and macOS check Python.
         include:
           - name: ubuntu
             os: ubuntu-26.04
@@ -54,15 +51,13 @@ jobs:
             lint: true
     env:
       BUILD_DIR: ${{ matrix.build_dir || 'build' }}
-      # Marks the job's system as disposable: install_deps.sh may sync-and-upgrade
-      # it wholesale. True only for the container entries, never for runner hosts.
+      # Lets install_deps.sh upgrade the whole system: containers only, never runner hosts.
       HAX_DEPS_UPGRADE: ${{ matrix.container && '1' || '' }}
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
         run: scripts/install_deps.sh ci ${{ matrix.lint && 'lint' || '' }}
-      # V=1 relays every runner's full output: CI logs are read after the fact, often to
-      # diagnose a failure that does not reproduce locally.
+      # V=1 keeps every runner's full output, since CI logs are read after the fact.
       - name: Build
         run: make V=1
       - name: Test
@@ -71,10 +66,9 @@ jobs:
         if: ${{ matrix.lint }}
         run: make lint V=1
 
-  # GitHub has no BSD runners, so these boot a QEMU guest on a Linux runner and
-  # take longer than the container jobs above. They cannot join that matrix: the
-  # whole body has to run inside the VM, which the `cpa.sh` shell arranges.
-  # Pinned versions; see "Version pins" in docs/releasing.md.
+  # GitHub has no BSD runners: these run each step inside a QEMU guest through
+  # the `cpa.sh` shell, so they cannot join the matrix above. Versions are
+  # pinned; see "Version pins" in docs/releasing.md.
   bsd:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest

@@ -33,7 +33,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Final, NamedTuple, Optional, TextIO
+from typing import Final, NamedTuple, TextIO
 
 ROOT: Final = Path(__file__).resolve().parent.parent
 DEFAULT_BUILD_DIR: Final = "build"
@@ -93,6 +93,8 @@ TIDY_PROGRESS_RE: Final = re.compile(r"^\[\s*(\d+)/(\d+)\]\[[0-9.]+s\] $")
 TIDY_SUMMARY_RE: Final = re.compile(
     r"^[0-9]+ (warnings?|errors?)( and [0-9]+ (warnings?|errors?))? generated\.$"
 )
+# ty's closing tally; its --quiet would drop the diagnostics along with it.
+TY_SUMMARY_RE: Final = re.compile(r"^(All checks passed!|Found [0-9]+ diagnostics?)$")
 
 
 class Mode(enum.Enum):
@@ -141,6 +143,9 @@ class Console:
         self.status_text = ""
         self._write(self.err if failed else self.out, text + "\n")
 
+    def warn(self, text: str) -> None:
+        self.result(f"warning: {text}", failed=True)
+
     def rebase(self, text: str) -> str:
         """Rebase a leading path from the build directory onto the repository root."""
         return self.rebase_re.sub(r"\1", text, count=1) if self.rebase_re else text
@@ -156,8 +161,8 @@ class Console:
             stream.flush()
             return
         # The terminal may render between any two writes, so each frame goes out as one, and a
-        # status update draws over the old status before erasing what is left of it. Stopping
-        # short of the last column keeps the status from wrapping, which would strand it above \r.
+        # status update draws over the old status before erasing what is left of it. Stopping short
+        # of the last column keeps the status from wrapping, which would strand it above \r.
         status = self.status_text[: self._width() - 1]
         if not text:
             frame = f"\r{status}\x1b[K"
@@ -242,7 +247,7 @@ class NinjaFilter(Sink):
         self.console = console
         self.label = label
         self.suffix = suffix
-        self.reconfigure_output: Optional[list[str]] = None  # None outside a reconfigure
+        self.reconfigure_output: list[str] | None = None  # None outside a reconfigure
 
     def feed(self, line: str) -> None:
         if (match := NINJA_STATUS_RE.match(line)) is not None:
@@ -309,6 +314,18 @@ class MesonTestFilter(Sink):
         self.console.relay(line)
 
 
+class Drop(Sink):
+    """Relays every line but those that fully match a pattern."""
+
+    def __init__(self, console: Console, pattern: re.Pattern[str]) -> None:
+        self.console = console
+        self.pattern = pattern
+
+    def feed(self, line: str) -> None:
+        if not self.pattern.fullmatch(line):
+            self.console.relay(line)
+
+
 class ClangTidyFilter(Sink):
     """Drops run-clang-tidy's per-file invocations and clang-tidy's warning counts."""
 
@@ -347,7 +364,7 @@ def command_echo(cmd: list[str]) -> str:
     return shown
 
 
-def run(console: Console, cmd: list[str], sink: Sink, env: Optional[dict[str, str]] = None) -> int:
+def run(console: Console, cmd: list[str], sink: Sink, env: dict[str, str] | None = None) -> int:
     """Run cmd with stdout and stderr merged into sink, line by line; returns its exit status.
 
     An interrupt or termination takes effect once cmd exits, by raising KeyboardInterrupt or
@@ -356,13 +373,13 @@ def run(console: Console, cmd: list[str], sink: Sink, env: Optional[dict[str, st
     if console.mode is Mode.VERBOSE:
         console.relay(command_echo(cmd))
         sink = Relay(console)
-    stop_signal: Optional[int] = None
-    proc: Optional[subprocess.Popen[bytes]] = None
+    stop_signal: int | None = None
+    proc: subprocess.Popen[bytes] | None = None
 
     # A stop request waits for cmd to exit: meson reports the tests it cancels, which needs its
     # output pipe, and cmd may still be using the locked build directory. SIGTERM is passed on, as
-    # it may be meant for this process alone; SIGINT is not, as the terminal sends it to cmd too
-    # and meson takes a second one as "abort now". Unlike SIG_IGN, a handler stays out of cmd.
+    # it may be meant for this process alone; SIGINT is not, as the terminal sends it to cmd too and
+    # meson takes a second one as "abort now". Unlike SIG_IGN, a handler stays out of cmd.
     def note_stop(signum: int, frame: object) -> None:
         nonlocal stop_signal
         stop_signal = signum
@@ -488,17 +505,19 @@ def rebase_prefix(build_dir: str) -> str:
 
 
 def meson_version() -> tuple[int, ...]:
-    output = subprocess.run(["meson", "--version"], capture_output=True, text=True).stdout
+    output = subprocess.run(
+        ["meson", "--version"], capture_output=True, text=True, check=False
+    ).stdout
     return tuple(int(part) for part in re.findall(r"\d+", output)[:2])
 
 
-def lock_build_dir(build_dir: str, on_wait: Callable[[], None]) -> Optional[int]:
+def lock_build_dir(build_dir: str, on_wait: Callable[[], None]) -> int | None:
     """Take the lock that serializes runs in build_dir, creating the directory if needed.
 
     Calls on_wait first if another run holds the lock. Returns the descriptor holding it; the lock
-    ends when the descriptor closes, at the latest when this process exits however it does.
-    Returns None where the filesystem cannot lock a directory, such as NFS on Linux, which
-    emulates the lock with one that needs a writable descriptor; runs there go unserialized.
+    ends when the descriptor closes, at the latest when this process exits however it does. Returns
+    None where the filesystem cannot lock a directory, such as NFS on Linux, which emulates the lock
+    with one that needs a writable descriptor; runs there go unserialized.
     """
     os.makedirs(build_dir, exist_ok=True)
     # The directory itself is the lock: a file in it would keep meson from treating a new build
@@ -546,7 +565,7 @@ class Checker:
         self.suffix = "" if build_dir == DEFAULT_BUILD_DIR else f" ({build_dir})"
 
     def step(
-        self, failure: str, cmd: list[str], sink: Sink, env: Optional[dict[str, str]] = None
+        self, failure: str, cmd: list[str], sink: Sink, env: dict[str, str] | None = None
     ) -> None:
         """Run one command of a phase, raising Failed(failure) if it fails."""
         if run(self.console, cmd, sink, env) != 0:
@@ -569,6 +588,7 @@ class Checker:
         lock_build_dir(self.build_dir, lambda: self.console.result(waiting))  # held until exit
         if configured.exists():
             return
+        assert options is not None  # an unconfigured directory without a preset exited above
         self.console.status(f"setup {self.build_dir}")
         cmd = ["meson", "setup", self.build_dir, *options]
         self.step(f"setup FAILED{self.suffix}", cmd, Buffer(self.console))
@@ -651,6 +671,7 @@ class Checker:
         self.console.status("lint style")
         cmd = [sys.executable, "scripts/lint_style.py"]
         self.step("lint FAILED: style", cmd, Relay(self.console))
+        missing = self.lint_python()
 
         # Regenerate the compile database before clang-tidy; otherwise translation units added
         # since the last Meson setup are silently skipped.
@@ -661,7 +682,29 @@ class Checker:
         self.console.status("lint clang-tidy")
         cmd = [run_clang_tidy, "-clang-tidy-binary", clang_tidy, "-quiet", "-p", self.build_dir]
         self.step("lint FAILED: clang-tidy", cmd, ClangTidyFilter(self.console, clang_tidy))
-        self.console.result("lint OK")
+        self.console.result(f"lint OK (without {', '.join(missing)})" if missing else "lint OK")
+
+    def lint_python(self) -> list[str]:
+        """Format, lint, and type-check the Python code; returns the tools that are not installed.
+
+        A missing ruff or ty skips its checks rather than failing the run, since some platforms do
+        not package them yet (Debian stable has neither).
+        """
+        missing = [tool for tool in ("ruff", "ty") if shutil.which(tool) is None]
+        if missing:
+            self.console.warn(f"Python checks did not run: {', '.join(missing)} not found")
+        if "ruff" not in missing:
+            self.console.status("lint ruff format")
+            cmd = ["ruff", "format", "--check", "--quiet", "--output-format=concise"]
+            self.step("lint FAILED: ruff format", cmd, Relay(self.console))
+            self.console.status("lint ruff check")
+            cmd = ["ruff", "check", "--quiet", "--output-format=concise"]
+            self.step("lint FAILED: ruff check", cmd, Relay(self.console))
+        if "ty" not in missing:
+            self.console.status("lint ty")
+            cmd = ["ty", "check", "--output-format=concise"]
+            self.step("lint FAILED: ty", cmd, Drop(self.console, TY_SUMMARY_RE))
+        return missing
 
 
 def main(argv: list[str]) -> int:

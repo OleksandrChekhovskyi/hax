@@ -3,10 +3,9 @@
 
 Usage: scripts/maint/ci_wait.py [-t seconds] [-b branch] [ref]
 
-A green run prints one line, plus any compiler warnings it built through; a red
-one prints the failing jobs and the tail of their logs. Warnings are reported,
-never fatal: the exit status carries the whole result, so callers never have to
-parse the output:
+A green run prints one line, plus any compiler warnings it built through; a red one prints the
+failing jobs and the tail of their logs. Warnings are never fatal. The exit status carries the
+result:
 
 - 0 green
 - 1 red
@@ -14,9 +13,8 @@ parse the output:
 - 3 still running when the timeout expired
 - 4 no run found, or the run was superseded by a newer push
 
-Runs are matched by commit within the repository gh resolves from the checkout, so a pull
-request opened from a fork is out of scope: its checks run upstream. Interrupting the wait exits
-130 and losing the reader mid-report exits 141, as the usual signal conventions.
+Runs are matched by commit within the push remote's repository, so a pull request from a fork,
+whose checks run upstream, is out of scope. An interrupt exits 130 and a closed pipe 141.
 """
 
 from __future__ import annotations
@@ -56,9 +54,8 @@ LOG_LINE_RE: Final = re.compile(
 )
 CARET_ESCAPE_RE: Final = re.compile(r"\^\[\[[0-9;]*[mK]")
 
-# A compiler diagnostic, recognised by its source position: the word alone would drag in the
-# package-manager and checkout chatter that fills a green run's logs. The cost is that
-# positionless linker and driver warnings go unreported until they turn into failures.
+# A compiler diagnostic, recognised by its source position: the word alone would match
+# package-manager and checkout chatter. Positionless linker and driver warnings go unreported.
 WARNING_RE: Final = re.compile(r"^(?P<where>\S+:\d+(?::\d+)?): warning: (?P<text>.+)$")
 
 
@@ -92,12 +89,9 @@ class Repo(NamedTuple):
 def origin_repo() -> Repo | None:
     """The repository behind the push remote, or None where its URL does not name one.
 
-    gh chooses a repository from its own configuration and remote preferences, which need not
-    be the remote that gets pushed. Binding every query to this one keeps the checks and the
-    push talking about the same repository.
+    Queries name it explicitly: gh's own choice of repository need not be the one that gets pushed.
     """
-    # The push URL is what land actually writes to, and it need not be the fetch URL. Several
-    # of them means no single repository is the one being landed on.
+    # The push URL may differ from the fetch URL; several mean no single repository is landed on.
     urls = (git("remote", "get-url", "--push", "--all", PUSH_REMOTE) or "").splitlines()
     if len(urls) != 1:
         return None
@@ -125,11 +119,7 @@ class Snapshot(NamedTuple):
 
 
 def paint(text: str, color: str, stream: TextIO) -> str:
-    """Colour the text for a terminal that wants it.
-
-    Decoration only: the symbol beside each verdict carries the same reading where colour
-    cannot, down a pipe or under NO_COLOR.
-    """
+    """Colour the text for a terminal that wants it; the verdict symbols carry the meaning alone."""
     if "NO_COLOR" in os.environ or not stream.isatty():
         return text
     return f"\033[{color}m{text}\033[0m"
@@ -149,19 +139,18 @@ def format_elapsed(seconds: float) -> str:
 
 def git(*args: str) -> str | None:
     """Run a git command, returning its trimmed output or None if it failed."""
-    proc = subprocess.run(("git", *args), capture_output=True, text=True)
+    proc = subprocess.run(("git", *args), capture_output=True, text=True, check=False)
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
 class Progress:
     """Status output for a wait that may last half an hour.
 
-    A terminal gets a status line redrawn in place; anything else gets one line per state change,
-    keeping a long wait down to a few lines of scrollback or agent context. The elapsed figure the
-    status line carries is the wait's own clock, so the deadlines are measured against it too.
+    A terminal gets a status line redrawn in place; anything else gets one line per state change.
+    `elapsed` is the wait's clock, which the deadlines are measured against too.
 
-    Redrawn status is left unterminated, so the line is owned for a scope: however the wait ends,
-    Ctrl-C included, it is erased on exit before a report or a shell prompt can land mid-line.
+    Used as a context manager: the unterminated status line is erased on exit however the wait ends,
+    Ctrl-C included, so nothing lands mid-line after it.
     """
 
     def __init__(self, label: str) -> None:
@@ -194,8 +183,7 @@ class Progress:
 
     def clear(self) -> None:
         if self.line_pending:
-            # Erasing the line takes the terminal's own "^C" echo with it, leaving the cursor
-            # where a prompt can start; a newline would keep both.
+            # Erasing rather than ending the line also removes the terminal's "^C" echo.
             print("\r\033[K", end="", flush=True)
             self.line_pending = False
 
@@ -209,7 +197,7 @@ class Gh:
         self.consecutive_failures = 0
 
     def run(self, *args: str) -> str | None:
-        proc = subprocess.run(("gh", *args), capture_output=True, text=True)
+        proc = subprocess.run(("gh", *args), capture_output=True, text=True, check=False)
         if proc.returncode == 0:
             self.consecutive_failures = 0
             return proc.stdout
@@ -232,19 +220,27 @@ class Gh:
 
 def find_run_id(gh: Gh, sha: str, branch: str | None) -> str | None:
     """Newest run for the commit, or None until GitHub has registered the push."""
-    # --commit matches the full forty-character SHA only, and silently matches nothing when given
-    # an abbreviation. Filtering server-side also keeps an older run in reach, where scanning a
-    # fixed window of recent runs would lose it behind newer ones.
-    args = ["run", "list", "-R", gh.repo.spec, "--commit", sha,
-            "--limit", str(RUN_LIST_LIMIT), "--json", "databaseId"]
+    # --commit needs the full SHA; an abbreviation silently matches nothing. Filtering server-side
+    # also finds an older run that a window of recent runs would miss.
+    args = [
+        "run",
+        "list",
+        "-R",
+        gh.repo.spec,
+        "--commit",
+        sha,
+        "--limit",
+        str(RUN_LIST_LIMIT),
+        "--json",
+        "databaseId",
+    ]
     if branch is not None:
         args += ["--branch", branch]
     runs = gh.json(*args)
     if not isinstance(runs, list) or not runs:
         return None
-    # gh lists newest first. One commit can carry several runs: one per ref it was pushed to, and
-    # a second on the same branch once a same-repo pull request is open. The branch narrows the
-    # field, and the newest of what remains wins.
+    # One commit can have a run per ref it was pushed to, plus one per open same-repo pull request.
+    # The branch narrows them, and gh lists the newest first.
     return str(runs[0]["databaseId"])
 
 
@@ -262,6 +258,7 @@ def commit_pushed(sha: str, repo: Repo) -> bool | None:
         ("gh", "api", f"repos/{repo.slug}/commits/{sha}", *repo.api_host, "--silent"),
         capture_output=True,
         text=True,
+        check=False,
     )
     if proc.returncode == 0:
         return True
@@ -275,8 +272,9 @@ def repo_is_fork(gh: Gh) -> bool:
 
 
 def view_run(gh: Gh, run_id: str) -> Snapshot | None:
-    data = gh.json("run", "view", run_id, "-R", gh.repo.spec,
-                   "--json", "status,conclusion,url,jobs")
+    data = gh.json(
+        "run", "view", run_id, "-R", gh.repo.spec, "--json", "status,conclusion,url,jobs"
+    )
     if not isinstance(data, dict):
         return None
     jobs = data.get("jobs") or []
@@ -434,8 +432,8 @@ def await_completion(
 ) -> Snapshot | Exit:
     """Poll the run until it completes.
 
-    Returns the completed snapshot, or the status the whole wait ends on when the timeout
-    overtakes the run.
+    Returns the completed snapshot, or the status the whole wait ends on when the timeout overtakes
+    the run.
     """
     while True:
         snapshot = view_run(gh, run_id)
@@ -459,17 +457,15 @@ def await_completion(
 def wait_for_run(sha: str, branch: str | None, timeout: float, repo: Repo) -> Exit:
     """Wait for the run covering the commit and report its outcome to the terminal.
 
-    Takes a full SHA and reports through the return value, so a caller in this process reads
-    the same verdict the command line does. The working directory must already be one gh can
-    resolve the repository from.
+    Takes a full SHA and reports through the return value, so a caller in this process reads the
+    same verdict the command line does. The working directory must already be one gh can resolve the
+    repository from.
     """
     short_sha = git("rev-parse", "--short", sha) or sha[:7]
 
     with Progress(short_sha) as progress:
         gh = Gh(progress, repo)
-        run_id = discover_run(
-            gh, progress, sha, short_sha, branch, min(DISCOVERY_SECONDS, timeout)
-        )
+        run_id = discover_run(gh, progress, sha, short_sha, branch, min(DISCOVERY_SECONDS, timeout))
         if isinstance(run_id, Exit):
             return run_id
         snapshot = await_completion(gh, progress, run_id, short_sha, timeout)
@@ -523,8 +519,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    # Interleaving with stderr is the whole report's legibility, and a block-buffered
-    # stdout would hold a verdict back past the error that followed it.
+    # Line-buffered, so the verdict stays in order with errors on stderr.
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(line_buffering=True)
     try:
@@ -533,9 +528,8 @@ if __name__ == "__main__":
         status = 130
     except BrokenPipeError:
         status = 141
-    # A reader that closed early (`| head`) would otherwise strand a broken stream for the
-    # interpreter to flush at exit, which reports 120 with a traceback. Retire both streams to
-    # the void so the status stays the deliberate one.
+    # After a reader closes early (`| head`), the flush at exit would fail with a traceback and
+    # status 120; point both streams at /dev/null to keep the status above.
     try:
         sys.stdout.flush()
         sys.stderr.flush()

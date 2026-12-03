@@ -3,12 +3,11 @@
 
 Usage: GH_TOKEN=... scripts/maint/bump_site.py VERSION   (e.g. 0.4.0 — no leading "v")
 
-GH_TOKEN needs push access to the site repository; the default workflow token only
-reaches the hax repository.
+GH_TOKEN needs push access to the site repository; the default workflow token only reaches the hax
+repository.
 
-The site's tools/make-man.py renders the manual from a hax build of the release, so this
-needs hax's build dependencies: meson, ninja, a C compiler, and the libcurl and jansson
-headers.
+The site's tools/make-man.py renders the manual from a hax build of the release, so this needs hax's
+build dependencies: meson, ninja, a C compiler, and the libcurl and jansson headers.
 
 Exit status: 0 bumped or already current, 2 usage, environment, or bump error.
 """
@@ -40,8 +39,8 @@ def main() -> None:
     version = sys.argv[1]
     parse_version(version)  # reject a prerelease before any network or clone work
 
-    # Rendering runs the site's script and the release's build, neither of which needs
-    # the token, so it stays out of their environment and out of the clone until the push.
+    # Rendering runs the site's script and the release's build, neither of which needs the token, so
+    # it stays out of their environment and out of the clone until the push.
     token = os.environ.pop("GH_TOKEN", "")
     if not token:
         die("GH_TOKEN is not set")
@@ -62,6 +61,7 @@ def main() -> None:
             cwd=site,
             capture_output=True,
             text=True,
+            check=False,
         )
         if proc.returncode != 0:
             die(f"make-man.py failed: {proc.stderr.strip() or proc.stdout.strip()}")

@@ -3,8 +3,8 @@
 
 Usage: scripts/maint/release_notes.py VERSION   (e.g. 0.1.0 — no leading "v")
 
-The section is printed trimmed of leading and trailing blank lines. A missing or
-empty section fails so a release cannot ship without notes:
+The section is printed trimmed of leading and trailing blank lines. A missing or empty section fails
+so a release cannot ship without notes:
 
 - 0 notes printed
 - 1 no section (or an empty one) for VERSION
@@ -35,8 +35,10 @@ def section_body(changelog: str, version: str) -> list[str]:
 
 def main() -> int:
     if len(sys.argv) != 2 or not sys.argv[1]:
-        print('usage: scripts/maint/release_notes.py VERSION (e.g. 0.1.0 — no leading "v")',
-              file=sys.stderr)
+        print(
+            'usage: scripts/maint/release_notes.py VERSION (e.g. 0.1.0 — no leading "v")',
+            file=sys.stderr,
+        )
         return 2
 
     version = sys.argv[1]

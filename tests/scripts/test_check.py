@@ -15,7 +15,6 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from typing import Optional
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,7 +47,7 @@ class Terminal(io.StringIO):
     Streams sharing a `writes` list record the order of writes across them.
     """
 
-    def __init__(self, writes: Optional[list[str]] = None) -> None:
+    def __init__(self, writes: list[str] | None = None) -> None:
         super().__init__()
         self.writes = writes if writes is not None else []
 
@@ -57,7 +56,7 @@ class Terminal(io.StringIO):
         return super().write(text)
 
 
-def feed_all(sink, text: str) -> None:
+def feed_all(sink: check.Sink, text: str) -> None:
     for line in text.splitlines():
         sink.feed(line)
 
@@ -178,11 +177,11 @@ class LockTest(unittest.TestCase):
             thread.join(5)
             self.assertTrue(acquired.is_set())
 
-
     def test_a_filesystem_without_directory_locks_leaves_runs_unserialized(self) -> None:
         refused = OSError(errno.EBADF, "Bad file descriptor")
-        with tempfile.TemporaryDirectory() as scratch, mock.patch.object(
-            check.fcntl, "flock", side_effect=refused
+        with (
+            tempfile.TemporaryDirectory() as scratch,
+            mock.patch.object(check.fcntl, "flock", side_effect=refused),
         ):
             build_dir = os.path.join(scratch, "build")
             lock = check.lock_build_dir(build_dir, lambda: self.fail("waited without a lock"))
@@ -396,7 +395,24 @@ class ClangTidyFilterTest(unittest.TestCase):
         self.assertTrue(console.statuses[0].endswith("src/buf.c"))
 
 
-def testlog_entry(name: str, result: str, duration: float = 0.5, **output: str) -> dict:
+class DropTest(unittest.TestCase):
+    def test_drops_ty_tallies_but_keeps_findings(self) -> None:
+        console = RecordingConsole()
+        feed_all(
+            check.Drop(console, check.TY_SUMMARY_RE),
+            "All checks passed!\n"
+            "x.py:4:12: error[invalid-return-type] Found 1 diagnostic in this line\n"
+            "Found 1 diagnostic\n"
+            "Found 2 diagnostics\n",
+        )
+        self.assertEqual(
+            console.lines, ["x.py:4:12: error[invalid-return-type] Found 1 diagnostic in this line"]
+        )
+
+
+def testlog_entry(
+    name: str, result: str, duration: float = 0.5, **output: str
+) -> dict[str, object]:
     return {
         "name": f"hax:{name}",
         "result": result,
@@ -406,7 +422,7 @@ def testlog_entry(name: str, result: str, duration: float = 0.5, **output: str) 
 
 
 class TestSummaryTest(unittest.TestCase):
-    def read(self, *entries: dict, tail: str = "") -> list:
+    def read(self, *entries: dict[str, object], tail: str = "") -> list[check.TestResult]:
         with tempfile.TemporaryDirectory() as scratch:
             log = Path(scratch, "testlog.json")
             records = "".join(json.dumps(e) + "\n" for e in entries) + tail
@@ -462,7 +478,6 @@ class TestSummaryTest(unittest.TestCase):
                 "rerun: BUILD_DIR=b scripts/check.py test e2e/repl tools/bash",
             ],
         )
-
 
     def test_meson_dying_mid_run_fails_despite_passing_entries(self) -> None:
         results = self.read(testlog_entry("buf", "OK", 0.01), tail='{"name": "hax:io", "res')

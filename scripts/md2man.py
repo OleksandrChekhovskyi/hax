@@ -68,9 +68,9 @@ UNSUPPORTED_BLOCK_RE = re.compile(
 )
 TABLE_DELIMITER_RE = re.compile(r"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$")
 PUNCTUATION = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
-# Tables lay out for an 80-column terminal. When most tags are at most TAG_BESIDE_MAX wide, they
-# set a column with the text beside them, and a longer tag takes a line of its own. A table whose
-# tags all fit and whose texts fit in about two lines drops the blank line between rows.
+# Tables lay out for an 80-column terminal. When most tags are at most TAG_BESIDE_MAX wide, they set
+# a column with the text beside them, and a longer tag takes a line of its own. A table whose tags
+# all fit and whose texts fit in about two lines drops the blank line between rows.
 TAG_BESIDE_MAX = 16
 COMPACT_TEXT_MAX = 100
 DEFAULT_INDENT = 7
@@ -236,8 +236,8 @@ def render_inline(src: Source, text: str, upper: bool = False) -> str:
 
 
 def text_lines(rendered: str) -> list[str]:
-    """Split rendered text into roff input lines. Leading spaces would force a break and a
-    leading dot or quote would start a request, so neither survives."""
+    """Split rendered text into roff input lines. Leading spaces would force a break and a leading
+    dot or quote would start a request, so neither survives."""
     lines = []
     for line in rendered.split("\n"):
         line = line.strip()
@@ -493,9 +493,9 @@ def render_page(page: Page, version: str, date: str, pages_by_source: dict[Path,
     body = render_document(src)
     head = [
         f'.TH "{page.name.upper()}" "{page.section}" "{date}" "hax {version}" "hax manual"',
-        # groff's man macros restore hyphenation (HY) and adjustment (AD) at every paragraph, so
-        # .nh and .ad alone last only until the first one. Identifiers split across lines are
-        # hard to search for, and justifying lines full of them leaves wide gaps.
+        # groff's man macros restore hyphenation (HY) and adjustment (AD) at every paragraph, so .nh
+        # and .ad alone last only until the first one. Identifiers split across lines are hard to
+        # search for, and justifying lines full of them leaves wide gaps.
         ".nr HY 0",
         ".ds AD l",
         ".nh",

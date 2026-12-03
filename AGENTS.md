@@ -9,7 +9,7 @@ headers.
 ```sh
 make                                      # build (quiet; sets up build/ on first run)
 make tests                                # build + all tests (unit + e2e)
-make lint                                 # clang-format + style script + clang-tidy
+make lint                                 # clang-format + style script + clang-tidy + ruff + ty
 scripts/check.py test <name>...           # build + selected tests (one or more names)
 ```
 
@@ -18,10 +18,9 @@ drops routine progress — prefer these over raw meson invocations to keep outpu
 relays every runner's full output instead. Runs sharing a `BUILD_DIR` take turns, so name
 several tests in one `scripts/check.py test` call rather than starting checks in parallel.
 
-`make lint` is the single "is the code clean" gate: clang-format, the project style checks
-in `scripts/lint_style.py`, and clang-tidy. Failures say what to fix; the conventions they
-enforce are documented where they live (`.clang-format`, `.clang-tidy`, the script's
-docstring). Run `clang-format -i` on any C source/header you touch before reporting done.
+`make lint` is the single "is the code clean" gate. Failures say what to fix; the conventions
+behind them live in `.clang-format`, `.clang-tidy`, `ruff.toml`, `ty.toml`, and
+`scripts/lint_style.py`'s docstring. Run `clang-format -i` or `ruff format` on files you touch.
 
 `BUILD_DIR` selects the build directory; these presets are set up on first use. Any other
 name needs `meson setup <dir> <options>` first.
@@ -229,4 +228,5 @@ Commit messages follow these patterns:
 Dependencies are declared in `meson.build`. Keep the footprint small; before adding one, read
 [`docs/philosophy.md`](docs/philosophy.md#small-dependency-footprint). Every new dependency must be
 in Debian main and either ship with macOS or be available via a single `brew install`. Do not add
-GPL libraries.
+GPL libraries. Tools that only `make lint` runs may come from Debian testing rather than stable,
+provided `make lint` skips them with a warning where they are missing.

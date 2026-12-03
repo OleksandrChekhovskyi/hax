@@ -1,0 +1,10 @@
+[environment]
+# The same floor as ruff.toml's target-version.
+python-version = "3.9"
+
+[rules]
+# Bare generics such as `dict` or `Popen` hide their element types from every use.
+missing-type-argument = "error"
+
+[terminal]
+error-on-warning = true

@@ -3,17 +3,15 @@
 
 Usage: scripts/maint/land.py [-t seconds] [-y]
 
-The branch is never switched, and the remote moves before the local ref: a rejected push
-leaves the local one untouched, whereas the reverse order would need a manual rollback.
+The branch is never switched, and the remote moves before the local ref: a rejected push leaves the
+local one untouched, whereas the reverse order would need a manual rollback.
 
-Landing is confirmed before the CI wait begins, not after: the wait is meant to be left
-unattended, and a prompt at the far end of it would stall the landing it gated. Confirmation
-is an answer at the prompt or -y; without a terminal to ask, -y is the only way, and its
-absence turns the run into a dry run rather than an unattended push to a public branch.
+Landing is confirmed, at the prompt or by -y, before the CI wait, so the wait can run unattended.
+Without a terminal and without -y, the run is a dry run.
 
-Exit status: 0 landed, 2 usage or environment error, 5 the repository is not in a landable
-state, 6 the landing was not confirmed. A CI verdict short of green passes through from
-ci_wait unchanged, so 1, 3, and 4 keep the meanings given there.
+Exit status: 0 landed, 2 usage or environment error, 5 the repository is not in a landable state, 6
+the landing was not confirmed. A CI verdict short of green passes through from ci_wait unchanged, so
+1, 3, and 4 keep the meanings given there.
 """
 
 from __future__ import annotations
@@ -46,7 +44,7 @@ def refuse(message: str) -> NoReturn:
 
 def git(*args: str) -> str:
     """Run a git command that is expected to succeed, returning its trimmed output."""
-    proc = subprocess.run(("git", *args), capture_output=True, text=True)
+    proc = subprocess.run(("git", *args), capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         refuse(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
     return proc.stdout.strip()
@@ -54,13 +52,18 @@ def git(*args: str) -> str:
 
 def git_succeeds(*args: str) -> bool:
     """Whether a git command exits zero, for the ones asked as questions."""
-    return subprocess.run(("git", *args), capture_output=True, text=True).returncode == 0
+    return (
+        subprocess.run(("git", *args), capture_output=True, text=True, check=False).returncode == 0
+    )
 
 
 def rev_parse(ref: str) -> str | None:
     """Resolve a ref, or None where it does not exist."""
     proc = subprocess.run(
-        ("git", "rev-parse", "--verify", "--quiet", ref), capture_output=True, text=True
+        ("git", "rev-parse", "--verify", "--quiet", ref),
+        capture_output=True,
+        text=True,
+        check=False,
     )
     return proc.stdout.strip() or None
 
@@ -76,14 +79,14 @@ def gh_json(args: list[str], jq: str, env: dict[str, str] | None = None) -> str 
         capture_output=True,
         text=True,
         env={**os.environ, **env} if env else None,
+        check=False,
     )
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
 def refuse_if_target_checked_out() -> None:
-    """The update-ref at the end moves the target even where a worktree has it checked out,
-    which leaves that worktree's files behind the branch they are on and reports every one of
-    them as a modification."""
+    """The final update-ref would move the target under a worktree that has it checked out, leaving
+    that worktree's files behind its branch."""
     path = ""
     for line in git("worktree", "list", "--porcelain").splitlines():
         if line.startswith("worktree "):
@@ -93,17 +96,13 @@ def refuse_if_target_checked_out() -> None:
 
 
 def refuse_if_pull_request_open(branch: str, repo: Repo) -> None:
-    """A branch with an open pull request lands through it instead: gh records the merge
-    against the PR, honors its merge strategy and required checks, and waits server-side
-    rather than holding this machine open for the length of a CI run.
+    """A branch with an open pull request lands through it instead, so the merge honors the PR's
+    strategy and required checks.
 
-    gh pr list --head matches on branch name alone and takes no owner, so a fork's branch of
-    the same name answers to it too, and no page size makes filtering afterwards sound. The
-    REST head filter takes owner:branch and narrows before the page is cut; the repository is
-    then compared outright, since one account can hold both this repository and a fork of it.
-
-    A branch name may hold & or #, which would cut the query short were it spliced into the
-    path, so the parameters are passed as parameters and gh encodes them.
+    gh pr list --head matches the branch name alone, so a fork's same-named branch would match too.
+    The REST filter takes owner:branch, and the head repository is still compared, since one account
+    can own both this repository and a fork of it. Passing the filter with -f lets gh encode a
+    branch name holding & or #.
     """
     owner = repo.slug.split("/")[0]
     open_pr = gh_json(
@@ -131,9 +130,9 @@ def refuse_if_pull_request_open(branch: str, repo: Repo) -> None:
 
 
 def confirm_landing(base: str, head: str, short_target: str, short_head: str) -> None:
-    """Landing takes an explicit yes: -y up front, or an answer at the prompt. With no
-    terminal to ask and no -y, report what would land and stop, so an unattended caller never
-    lands by accident."""
+    """Landing takes an explicit yes: -y up front, or an answer at the prompt. With no terminal to
+    ask and no -y, report what would land and stop, so an unattended caller never lands by
+    accident."""
     landing = int(git("rev-list", "--count", f"{base}..{head}"))
     interactive = sys.stdin.isatty()
     verb = "landing" if interactive else "would land"
@@ -202,25 +201,20 @@ def main() -> int:
 
     refuse_if_target_checked_out()
 
-    # Every gh query names this repository rather than letting gh resolve one, so the checks and
-    # the push below cannot end up describing different repositories.
     repo = ci_wait.origin_repo()
     if repo is None:
         refuse(f"cannot tell which repository {REMOTE} points at")
 
-    # Landing pushes straight to the target branch, which is a maintainer operation on the
-    # canonical repository: a fork's origin is not where the target lives, and read-only access
-    # would fail the push at the far end of the CI wait rather than here. Contributors go
-    # through a pull request.
+    # Pushing to the target is for maintainers of the canonical repository; refuse anyone else now
+    # rather than fail the push after the CI wait.
     facts = gh_json(
         ["repo", "view", repo.spec, "--json", "isFork,nameWithOwner,viewerPermission"],
-        "[.isFork, .nameWithOwner, .viewerPermission] | map(tostring) | join(\" \")",
+        '[.isFork, .nameWithOwner, .viewerPermission] | map(tostring) | join(" ")',
     )
     if facts is None:
         refuse("cannot query the repository; check that gh is installed and authenticated")
     is_fork, repo_slug, permission = facts.split(" ")
-    # The forge spells the repository canonically; a remote URL may not, and the pull request
-    # query compares this name against one the forge returns.
+    # The pull request query compares against the forge's spelling, which a remote URL may not use.
     repo = Repo(repo.host, repo_slug)
     if is_fork != "false":
         refuse(f"{repo_slug} is a fork; contribute through a pull request against upstream")
@@ -232,8 +226,7 @@ def main() -> int:
     if not git_succeeds("fetch", "--quiet", REMOTE):
         refuse(f"cannot fetch from {REMOTE}")
 
-    # Every check, the confirmation, and the CI wait speak of this commit rather than HEAD:
-    # confirmation can sit open indefinitely, and the branch may gain commits while it does.
+    # Everything below speaks of this commit, not HEAD, which may move while confirmation waits.
     head = git("rev-parse", "HEAD")
     short_head = git("rev-parse", "--short", head)
     local_target = rev_parse(f"refs/heads/{TARGET}")
@@ -246,8 +239,7 @@ def main() -> int:
     if remote_branch is None:
         refuse(f"{REMOTE} has no {branch}; push it first")
 
-    # The branch is the working tree, so a stale or divergent one is the user's to resolve. CI
-    # only ever runs against what was pushed, and a green run for the commit presupposes this.
+    # CI runs only what was pushed, so the branch must match its remote.
     if remote_branch != head:
         if is_ancestor(head, remote_branch):
             refuse(f"{REMOTE}/{branch} is ahead of {short_head}; pull first")
@@ -256,10 +248,8 @@ def main() -> int:
         else:
             refuse(f"{branch} and {REMOTE}/{branch} have diverged")
 
-    # The remote target is the base the landing is measured against; the local one is never
-    # checked out here, and a stale one needs no pull because the update-ref below carries it
-    # straight to the landed commit. Commits it has and the remote does not are a different
-    # matter: landing would push them along, and they need never have faced CI.
+    # A stale local target is fine, as the final update-ref fast-forwards it. Local commits the
+    # remote lacks are not: landing would push them without CI.
     if local_target != remote_target:
         if is_ancestor(remote_target, local_target):
             refuse(f"local {TARGET} is ahead of {REMOTE}/{TARGET}; push it first")
@@ -279,17 +269,12 @@ def main() -> int:
     if status != ci_wait.Exit.GREEN:
         return status
 
-    # Confirmation can sit open for as long as it likes and the wait itself runs for as long as
-    # CI does, so the two conditions that a landing cannot simply overrule are put again here,
-    # where a refusal still leaves nothing done. A worktree may have taken the target up in the
-    # meantime, this one included, and a pull request may have been opened for the branch.
+    # Either may have changed during confirmation and the wait; recheck while refusing is free.
     refuse_if_target_checked_out()
     refuse_if_pull_request_open(branch, repo)
 
-    # The wait is long enough for every ref checked above to have moved since, HEAD included.
-    # Push the commit that was confirmed and went green rather than whatever HEAD now names, and
-    # lease the target against the base it was measured from: a plain push would still accept a
-    # target that moved to any other ancestor of that commit, a rewind among them.
+    # Push the confirmed, green commit rather than today's HEAD, leased against the base it was
+    # measured from: a plain push would also accept a target moved to another ancestor, even back.
     push = subprocess.run(
         (
             "git",
@@ -301,26 +286,22 @@ def main() -> int:
         ),
         capture_output=True,
         text=True,
+        check=False,
     )
     if push.returncode != 0:
-        # Only the lease speaks of movement. Credentials, the network, a protected branch and a
-        # refusing hook all arrive here too, and each would be slandered by that explanation, so
-        # anything else is reported in git's own words.
+        # Only a lease failure means the target moved; anything else is reported in git's words.
         if "stale info" in push.stderr:
             refuse(f"push to {REMOTE}/{TARGET} was rejected; it moved during the wait")
         if push.stderr.strip():
             print(push.stderr.strip(), file=sys.stderr)
         refuse(f"push to {REMOTE}/{TARGET} failed")
 
-    # The compare-and-swap rejects every change to the local ref, a change that already put it
-    # where this landing wanted it included. Only a ref that came to rest somewhere else is
-    # worth saying anything about, and fetching would not move it: the remote is right and the
-    # local branch is what drifted.
+    # The compare-and-swap fails on any change to the local ref, including one that already put it
+    # at the landed commit; only a ref that settled elsewhere needs reporting.
     if not git_succeeds("update-ref", f"refs/heads/{TARGET}", head, local_target):
         settled = rev_parse(f"refs/heads/{TARGET}")
         if settled != head:
-            # Whatever the ref reached is somebody's work and may have moved on again since.
-            # Name both ends and leave the choice alone: a bare update-ref here would drop it.
+            # The ref may hold someone's work, which a bare update-ref would drop.
             where = git("rev-parse", "--short", settled) if settled else "no commit"
             refuse(
                 f"landed {short_head} on {REMOTE}/{TARGET}, "
@@ -332,8 +313,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    # Interleaving with stderr is the whole report's legibility, and a block-buffered
-    # stdout would hold a verdict back past the error that followed it.
+    # Line-buffered, so the verdict stays in order with errors on stderr.
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(line_buffering=True)
     try:

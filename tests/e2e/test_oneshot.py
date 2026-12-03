@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""One-shot mode (-p): what reaches stdout and stderr, the exit status, and resuming an
-interrupted run."""
+"""One-shot mode (-p): stdout and stderr, the exit status, and resuming an interrupted run."""
 
 import json
 import signal
@@ -12,7 +11,7 @@ import harness
 RECORD = {"HAX_NO_SESSION": "0"}
 
 
-def test_text_and_banner():
+def test_text_and_banner() -> None:
     """The scripted assistant text reaches stdout and the start banner, on stderr, names the model
     and session."""
     result = harness.run_oneshot(
@@ -35,7 +34,7 @@ def test_text_and_banner():
     )
 
 
-def test_tool_runs_in_workdir():
+def test_tool_runs_in_workdir() -> None:
     """A scripted bash tool call executes in the scratch working directory."""
     result = harness.run_oneshot(
         "go",
@@ -56,7 +55,7 @@ def test_tool_runs_in_workdir():
     harness.expect("Tool finished." in result.stdout, "final assistant text reaches stdout", result)
 
 
-def test_failed_compaction_is_reported():
+def test_failed_compaction_is_reported() -> None:
     """An automatic compaction that fails is reported on stderr, and the run goes on with the
     full context."""
     result = harness.run_oneshot(
@@ -82,7 +81,7 @@ def test_failed_compaction_is_reported():
     harness.expect("Finished anyway." in result.stdout, "the run continues to its answer", result)
 
 
-def test_rejected_request_is_compacted_and_retried():
+def test_rejected_request_is_compacted_and_retried() -> None:
     """A request rejected as too large is compacted and sent again, and the answer reaches stdout
     without an error."""
     result = harness.run_oneshot(
@@ -108,7 +107,7 @@ def test_rejected_request_is_compacted_and_retried():
     harness.expect(result.stdout == "Counted.\n", "the retried request answers", result)
 
 
-def test_json_stream():
+def test_json_stream() -> None:
     """--json turns stdout into a JSONL stream: a session record, conversation records in
     session-file schema, and a terminal result record."""
     result = harness.run_oneshot(
@@ -160,7 +159,7 @@ def test_json_stream():
     harness.expect(result.stderr == "", "no banner or stats duplicate the stream on stderr", result)
 
 
-def test_sigint_then_resume():
+def test_sigint_then_resume() -> None:
     """SIGINT interrupts a run gracefully: the in-flight stream is cancelled, partial output is kept
     and marked in the recorded session, the --json stream still closes with a result record, and
     the exit status is 130. A promptless --resume then speaks for the user and completes."""
@@ -173,13 +172,14 @@ def test_sigint_then_resume():
     home, workdir = harness.make_home()
     proc = harness.spawn_hax(["--json", "go"], script, home, workdir, extra_env=RECORD)
 
+    assert proc.stdout is not None
     lines = []
     for line in proc.stdout:
         lines.append(line)
         if json.loads(line).get("kind") == "user":
             break
-    # The user record precedes the provider call; the script streams its first
-    # sentence immediately and then stalls for seconds, so this lands mid-stream.
+    # The user record precedes the provider call; the script streams its first sentence immediately
+    # and then stalls for seconds, so this lands mid-stream.
     time.sleep(0.5)
     proc.send_signal(signal.SIGINT)
     out, err = proc.communicate(timeout=20)

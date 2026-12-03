@@ -14,7 +14,7 @@ REPORTING_ON = b"\x1b[?1004h"
 REPORTING_OFF = b"\x1b[?1004l"
 
 
-def test_focus_gates_the_bell():
+def test_focus_gates_the_bell() -> None:
     term = harness.Terminal(
         """
         text First answer
@@ -89,7 +89,7 @@ def test_focus_gates_the_bell():
     )
 
 
-def test_stop_hands_back_the_terminal():
+def test_stop_hands_back_the_terminal() -> None:
     term = harness.Terminal(
         """
         text Working

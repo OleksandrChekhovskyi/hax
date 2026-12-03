@@ -7,7 +7,7 @@ import os
 import harness
 
 
-def test_stays_up_while_a_collapsed_tool_runs():
+def test_stays_up_while_a_collapsed_tool_runs() -> None:
     """A quiet tool still shows that the turn is busy while it runs."""
     term = harness.Terminal(
         """
@@ -33,7 +33,7 @@ def test_stays_up_while_a_collapsed_tool_runs():
     )
 
 
-def test_stays_below_a_running_tools_output():
+def test_stays_below_a_running_tools_output() -> None:
     """A verbose tool's newest line stays open above the status row, even once a blank line fills
     the head preview, and settles closed when the tool finishes."""
     term = harness.Terminal(
@@ -103,7 +103,7 @@ def test_stays_below_a_running_tools_output():
     )
 
 
-def test_coalesces_reads_around_the_status_row():
+def test_coalesces_reads_around_the_status_row() -> None:
     """A read row left open for the next read keeps the status row below it, and the next read
     extends the row in place."""
     # The cluster stays open across turns, so the second read can arrive after a visible wait.

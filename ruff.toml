@@ -1,0 +1,38 @@
+# Rules catch bugs and keep the code uniform. Families that mostly flag deliberate choices in small
+# scripts (print, magic values, argument counts, pathlib, bandit's subprocess warnings) stay off.
+
+# Python only: ruff would also format Python blocks in the Markdown docs.
+include = ["*.py"]
+line-length = 100
+# The oldest Python the scripts run on: macOS ships 3.9 with the command-line tools.
+target-version = "py39"
+# Directories whose modules the scripts and scenarios import by bare name.
+src = ["scripts", "scripts/maint", "tests/e2e"]
+
+[lint]
+select = [
+    "E",      # pycodestyle errors, including lines over line-length
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes: undefined and unused names
+    "I",      # import order
+    "N",      # PEP 8 naming
+    "UP",     # newer syntax the target version allows
+    "FA",     # annotations that need `from __future__ import annotations` on 3.9
+    "ANN",    # annotated signatures, so ty checks every call
+    "B",      # bugbear: likely bugs
+    "C4",     # needless comprehensions and collection calls
+    "EXE",    # shebangs agree with the executable bit
+    "ISC",    # implicit string concatenation
+    "PGH",    # suppressions name the rule they suppress
+    "PIE",    # unnecessary statements
+    "PLW1510", # subprocess.run states whether a failure raises
+    "RUF",    # ruff's own checks
+    "T10",    # leftover debugger calls
+]
+ignore = [
+    "ANN401", # Any is the honest type for parsed JSON
+    "N818",   # exception names describe the outcome (Failed), not the Error class
+    "RUF001", # box-drawing and other non-ASCII characters in strings are deliberate
+    "RUF002",
+    "RUF003",
+]

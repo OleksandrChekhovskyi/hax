@@ -3,28 +3,25 @@
 
 Checked over src/ and tests/:
 
-- Lines fit the ColumnLimit in .clang-format. clang-format does not reflow
-  comments (ReflowComments: false), so this catches overlong comment lines;
-  rewrap one with the lines around it rather than only breaking it.
-- Header include guards are derived from the file path: src/render/disp.h
-  uses HAX_RENDER_DISP_H (the src/ prefix is dropped, tests/ is kept), with
-  a matching ``#endif /* GUARD */`` as the last line. The guard opens the
-  header — only comments may precede it — so it covers every declaration.
-- Quote includes name files relative to an -iquote root (src/ or tests/),
-  never relative to the including file's directory, never through ``..`` or
-  an absolute path. A meson-generated header is named by its ``.in``
-  template under a root.
-- Include lines carry no comments except machine-read lint annotations
-  (IWYU pragmas, NOLINT); rationale belongs in a comment above the include.
-- Block comment delimiters sit on text lines, never alone (see
-  docs/code-style.md); a lone ``*/`` merges into the last text line, rewrap
-  the comment if that would overflow the column limit.
-- Tests use t_tempdir() from tests/harness.h instead of raw mkdtemp so
-  scratch directories are removed on early exits.
-- Production code forks through spawn_fork() from src/system/spawn.h, so no
-  child runs hax's signal handlers before it execs.
-- No sprintf, vsprintf, strcpy, or strcat: they write without a bound, so a
-  hand-counted buffer size is all that stands between them and an overflow.
+- Lines fit the ColumnLimit in .clang-format. clang-format does not reflow comments (ReflowComments:
+  false), so this catches overlong comment lines; rewrap one with the lines around it rather than
+  only breaking it.
+- Header include guards are derived from the file path: src/render/disp.h uses HAX_RENDER_DISP_H
+  (the src/ prefix is dropped, tests/ is kept), with a matching ``#endif /* GUARD */`` as the last
+  line. The guard opens the header — only comments may precede it — so it covers every declaration.
+- Quote includes name files relative to an -iquote root (src/ or tests/), never relative to the
+  including file's directory, never through ``..`` or an absolute path. A meson-generated header is
+  named by its ``.in`` template under a root.
+- Include lines carry no comments except machine-read lint annotations (IWYU pragmas, NOLINT);
+  rationale belongs in a comment above the include.
+- Block comment delimiters sit on text lines, never alone (see docs/code-style.md); a lone ``*/``
+  merges into the last text line, rewrap the comment if that would overflow the column limit.
+- Tests use t_tempdir() from tests/harness.h instead of raw mkdtemp so scratch directories are
+  removed on early exits.
+- Production code forks through spawn_fork() from src/system/spawn.h, so no child runs hax's signal
+  handlers before it execs.
+- No sprintf, vsprintf, strcpy, or strcat: they write without a bound, so a hand-counted buffer size
+  is all that stands between them and an overflow.
 
 Prints findings as file:line: message and exits non-zero if any are found.
 """
@@ -53,8 +50,8 @@ NON_CODE_RE: Final = re.compile(
 
 INCLUDE_RE: Final = re.compile(r'^\s*#\s*include\s+"([^"]+)"')
 INCLUDE_DIRECTIVE_RE: Final = re.compile(r"^\s*#\s*include\b")
-# The one accepted spelling; anything else (comments between tokens, macro
-# arguments, missing space) evades the path and comment checks below.
+# The one accepted spelling; anything else (comments between tokens, macro arguments, missing space)
+# evades the path and comment checks below.
 INCLUDE_STRICT_RE: Final = re.compile(r'^#include (<[^<>"]+>|"[^"]+")')
 INCLUDE_TRAIL_RE: Final = re.compile(r'^\s*#\s*include\s+[<"][^<>"]+[>"][ \t]*(\S.*)$')
 LONE_DELIMITER_RE: Final = re.compile(r"^\s*(/\*\*?|\*/)\s*$")
@@ -120,9 +117,9 @@ def check_includes(path: Path, text: str) -> Iterator[Finding]:
         if include.startswith("/") or ".." in Path(include).parts:
             yield Finding(path, lineno, f'include "{include}" must be a plain path under a root')
             continue
-        # Quote includes search the including file's directory before the
-        # -iquote roots, so a local file wins over a root one of the same name;
-        # the canonical spelling must name whichever file the compiler picks.
+        # Quote includes search the including file's directory before the -iquote roots, so a local
+        # file wins over a root one of the same name; the canonical spelling must name whichever
+        # file the compiler picks.
         local = Path(os.path.normpath(path.parent / include))
         if local.is_file():
             for root in ROOTS:
@@ -153,9 +150,7 @@ def check_include_comments(path: Path, text: str) -> Iterator[Finding]:
 def check_comment_delimiters(path: Path, text: str) -> Iterator[Finding]:
     for lineno, line in enumerate(text.splitlines(), 1):
         if LONE_DELIMITER_RE.match(line):
-            yield Finding(
-                path, lineno, "comment delimiter on its own line; put it beside the text"
-            )
+            yield Finding(path, lineno, "comment delimiter on its own line; put it beside the text")
 
 
 def check_mkdtemp(path: Path, text: str) -> Iterator[Finding]:
@@ -163,7 +158,9 @@ def check_mkdtemp(path: Path, text: str) -> Iterator[Finding]:
         return
     for lineno, line in enumerate(text.splitlines(), 1):
         if "mkdtemp" in line:
-            yield Finding(path, lineno, "raw mkdtemp in tests; use t_tempdir() from tests/harness.h")
+            yield Finding(
+                path, lineno, "raw mkdtemp in tests; use t_tempdir() from tests/harness.h"
+            )
 
 
 def code_lines(text: str) -> list[str]:

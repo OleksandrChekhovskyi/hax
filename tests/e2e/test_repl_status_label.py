@@ -7,7 +7,7 @@ import os
 import harness
 
 
-def test_says_composing_while_a_table_streams():
+def test_says_composing_while_a_table_streams() -> None:
     """A table appears only once complete, so a long one is labeled rather than looking stalled,
     even while its rows keep arriving."""
     # Rows arrive well inside the label's settle time and keep coming past it; the scenario ends
@@ -23,7 +23,7 @@ def test_says_composing_while_a_table_streams():
     term.wait_for("composing...")
 
 
-def test_running_tool_label_gives_way_when_the_model_resumes():
+def test_running_tool_label_gives_way_when_the_model_resumes() -> None:
     """A finished tool's label does not linger into the model's next response."""
     term = harness.Terminal(
         """

@@ -3,13 +3,11 @@
 
 Usage: [AUR_SSH_KEY=...] scripts/maint/bump_aur.py VERSION   (e.g. 0.4.0 — no leading "v")
 
-AUR_SSH_KEY is a private key registered on the AUR account; without it the push falls
-back to whatever the ambient SSH agent or ~/.ssh offers, which is how a maintainer runs
-this by hand. AUR keys are account-scoped — the AUR has no per-package deploy key — so
-the key in use can write every package the account maintains.
+AUR_SSH_KEY is a private key registered on the AUR account; without it the push uses the ambient
+SSH agent or ~/.ssh, as when a maintainer runs this by hand. AUR keys are account-scoped, so the key
+can write every package the account maintains.
 
-Requires makepkg, which regenerates .SRCINFO. The AUR rejects a push whose .SRCINFO
-disagrees with its PKGBUILD, so it cannot be hand-edited or skipped.
+Requires makepkg to regenerate .SRCINFO, which the AUR requires to agree with PKGBUILD.
 
 Exit status: 0 bumped or already current, 2 usage, environment, or bump error.
 """
@@ -35,8 +33,7 @@ from release_bump import (
     substitute_once,
 )
 
-# Reading needs no credential, so the recipe is prepared over the anonymous remote and
-# only the push uses the key. See stage() for why that separation matters.
+# Staging reads over the anonymous remote; only publish() uses the key.
 READ_REMOTE = "https://aur.archlinux.org/hax.git"
 PUSH_REMOTE = "ssh://aur@aur.archlinux.org/hax.git"
 RECIPE = ("PKGBUILD", ".SRCINFO")
@@ -44,7 +41,7 @@ RECIPE = ("PKGBUILD", ".SRCINFO")
 
 def write_srcinfo(repo: Path) -> None:
     proc = subprocess.run(
-        ("makepkg", "--printsrcinfo"), cwd=repo, capture_output=True, text=True
+        ("makepkg", "--printsrcinfo"), cwd=repo, capture_output=True, text=True, check=False
     )
     if proc.returncode != 0:
         die(f"makepkg --printsrcinfo failed: {proc.stderr.strip()}")
@@ -52,20 +49,18 @@ def write_srcinfo(repo: Path) -> None:
 
 
 def check_srcinfo(repo: Path, url: str, sha256: str) -> None:
-    """Confirm the generated .SRCINFO points at the artifact whose checksum was recorded.
-    PKGBUILD builds its source from $pkgver today, but nothing forces it to: an explicit
-    URL left behind by an edit would pair the old tarball with the new checksum, and only
-    .SRCINFO shows the expression already expanded."""
+    """Confirm .SRCINFO points at the artifact whose checksum was recorded. An explicit URL left in
+    PKGBUILD would pair the old tarball with the new checksum; only .SRCINFO shows it expanded."""
     srcinfo = (repo / ".SRCINFO").read_text()
     fields = [line.strip().split(" = ", 1) for line in srcinfo.splitlines() if " = " in line]
-    # The bump overwrites the whole sha256sums array with one entry, so a recipe that has
-    # grown a patch or a second source would be published with checksums that no longer
-    # line up. Adding one means teaching this script to keep the others.
+    # The bump replaces the whole sha256sums array with one entry, which fits only a single source.
     for key, count in (("source", 1), ("sha256sums", 1)):
         found = sum(1 for name, _ in fields if name == key)
         if found != count:
-            die(f"expected {count} {key} in .SRCINFO, found {found}; this bump rewrites "
-                "the whole array and cannot carry extra sources")
+            die(
+                f"expected {count} {key} in .SRCINFO, found {found}; this bump rewrites "
+                "the whole array and cannot carry extra sources"
+            )
     if f"::{url}" not in srcinfo:
         die(f"generated .SRCINFO does not source {url}; check the PKGBUILD source line")
     if sha256 not in srcinfo:
@@ -73,8 +68,8 @@ def check_srcinfo(repo: Path, url: str, sha256: str) -> None:
 
 
 def stage(workdir: Path, version: str, url: str, sha256: str) -> tuple[Path, str, str]:
-    """Prepare the recipe over the anonymous remote, which needs no credential. Returns the
-    staged repository, the resulting pkgrel, and the upstream commit it was based on."""
+    """Prepare the recipe without the key. Returns the staged repository, the resulting pkgrel, and
+    the upstream commit it was based on."""
     repo = workdir / "staged"
     git("clone", READ_REMOTE, str(repo))
     base = git("rev-parse", "HEAD", cwd=repo)
@@ -86,12 +81,9 @@ def stage(workdir: Path, version: str, url: str, sha256: str) -> tuple[Path, str
     check_not_downgrade(current, version)
 
     text = substitute_once(text, r"^pkgver=.*$", f"pkgver={version}", "pkgver line")
-    text = substitute_once(
-        text, r"^sha256sums=.*$", f'sha256sums=("{sha256}")', "sha256sums line"
-    )
-    # pkgrel counts packaging revisions within one upstream version, so a new version
-    # restarts it. Re-running the same version keeps the current value: resetting it then
-    # would republish an older package as if it were newer.
+    text = substitute_once(text, r"^sha256sums=.*$", f'sha256sums=("{sha256}")', "sha256sums line")
+    # A new version restarts pkgrel; re-running the same version keeps it, since a reset would
+    # republish an older package as newer.
     if current != version:
         text = substitute_once(text, r"^pkgrel=.*$", "pkgrel=1", "pkgrel line")
     pkgrel = extract_once(text, r"^pkgrel=(.*)$", "pkgrel line")
@@ -103,9 +95,9 @@ def stage(workdir: Path, version: str, url: str, sha256: str) -> tuple[Path, str
 
 
 def publish(workdir: Path, staged: Path, message: str, key: str, base: str) -> bool:
-    """Push the staged recipe from a repository the staging phase never touched, so a
-    tampered PKGBUILD cannot have planted a repo-local hook or ssh command for this step
-    to run with the key. Global config stays reachable — see main()."""
+    """Push the staged recipe from a repository the staging phase never touched, so a tampered
+    PKGBUILD cannot have planted a repo-local hook or ssh command for this step to run with the key.
+    Global config stays reachable — see main()."""
     env = {}
     if key:
         keyfile = workdir / "aur_key"
@@ -115,9 +107,8 @@ def publish(workdir: Path, staged: Path, message: str, key: str, base: str) -> b
 
     repo = workdir / "publish"
     git("clone", PUSH_REMOTE, str(repo), env=env or None)
-    # The staged recipe replaces this clone wholesale, so the checks it passed only hold
-    # if the package has not moved since. Anything landing in between — a hand-pushed
-    # version, a pkgrel rebuild — would otherwise be reverted by a clean fast-forward.
+    # The staged recipe replaces this clone wholesale; anything pushed since staging would be
+    # silently reverted.
     if git("rev-parse", "HEAD", cwd=repo) != base:
         die("the AUR package changed while this bump was preparing; re-run it")
 
@@ -132,15 +123,12 @@ def main() -> None:
     version = sys.argv[1]
     parse_version(version)  # reject a prerelease before any network or clone work
 
-    # Dropped before makepkg runs, since a non-login su would otherwise hand the PKGBUILD
-    # this value outright. It is not a boundary: makepkg executes the recipe under this
-    # same uid, which can still reach the key through /proc, through the file publish()
-    # writes, or by diverting the push with global git or ssh config. Closing that off
-    # would take a separate uid per phase, which is only worth it once this key opens more
-    # than the one package a tampered recipe would already have come from.
+    # Dropped so makepkg's environment does not hand it to the PKGBUILD. Not a boundary: the recipe
+    # runs under this uid and could still reach the key (/proc, publish()'s key file, global git or
+    # ssh config). A separate uid per phase is worth it only once the account maintains more than
+    # the package such a recipe already came from.
     key = os.environ.pop("AUR_SSH_KEY", "")
 
-    # makepkg refuses to run as root, including for --printsrcinfo.
     if os.geteuid() == 0:
         die("makepkg refuses to run as root; run this as an unprivileged user")
 
@@ -150,8 +138,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
         staged, pkgrel, base = stage(workdir, version, url, sha256)
-        # Arch's devtools convention. pkgrel is part of a package's identity, so naming
-        # it keeps a packaging-only rebuild distinct from a version bump.
+        # Arch's devtools convention; naming pkgrel tells a rebuild from a version bump.
         pushed = publish(workdir, staged, f"upgpkg: hax {version}-{pkgrel}", key, base)
 
     if pushed:

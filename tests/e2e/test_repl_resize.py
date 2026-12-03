@@ -9,7 +9,7 @@ import time
 import harness
 
 
-def test_prompt_rewraps():
+def test_prompt_rewraps() -> None:
     """A prompt whose rows rewrap repaints cleanly after the terminal narrows."""
     term = harness.Terminal("")
     term.wait_for("❯")
@@ -33,8 +33,8 @@ def test_prompt_rewraps():
     )
 
 
-def test_caret_at_row_end_survives_exact_width_resize():
-    """A narrowing to exactly the width of the caret's row leaves the rows above the prompt intact."""
+def test_caret_at_row_end_survives_exact_width_resize() -> None:
+    """Narrowing to exactly the caret row's width leaves the rows above the prompt intact."""
     term = harness.Terminal("")
     term.wait_for("❯")
     # After the 2-cell prompt, these 28 characters fill 30 cells with the caret just past them.
@@ -54,7 +54,7 @@ def test_caret_at_row_end_survives_exact_width_resize():
     )
 
 
-def test_picker_rewraps():
+def test_picker_rewraps() -> None:
     """A picker whose rows rewrap repaints cleanly after the terminal narrows, and cancelling it
     erases it."""
     home, workdir = harness.make_home()
@@ -99,7 +99,7 @@ def test_picker_rewraps():
     )
 
 
-def test_status_row_survives_exact_width_resize():
+def test_status_row_survives_exact_width_resize() -> None:
     """A narrowing to exactly the status row's width leaves the conversation above it intact."""
     term = harness.Terminal(
         """

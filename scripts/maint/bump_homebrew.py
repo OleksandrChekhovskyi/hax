@@ -3,8 +3,8 @@
 
 Usage: GH_TOKEN=... scripts/maint/bump_homebrew.py VERSION   (e.g. 0.4.0 — no leading "v")
 
-GH_TOKEN needs push access to the tap repository; the default workflow token only
-reaches the hax repository.
+GH_TOKEN needs push access to the tap repository; the default workflow token only reaches the hax
+repository.
 
 Exit status: 0 bumped or already current, 2 usage, environment, or bump error.
 """
@@ -61,8 +61,8 @@ def main() -> None:
 
         text = substitute_once(text, r"^  url .*$", f'  url "{url}"', "url line")
         text = substitute_once(text, r"^  sha256 .*$", f'  sha256 "{sha256}"', "sha256 line")
-        # A bottle block holds checksums of the previous version's bottles; drop it
-        # until they are rebuilt. Absent on a formula that has never been bottled.
+        # A bottle block holds checksums of the previous version's bottles; drop it until they are
+        # rebuilt. Absent on a formula that has never been bottled.
         text = re.sub(r"^  bottle do\n(?:.*\n)*?  end\n", "", text, flags=re.MULTILINE)
 
         formula.write_text(text)

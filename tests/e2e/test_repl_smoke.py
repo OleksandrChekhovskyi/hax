@@ -7,7 +7,7 @@ when the editor fails."""
 import harness
 
 
-def test_prompt_response_exit():
+def test_prompt_response_exit() -> None:
     term = harness.Terminal(
         """
         text Hello from mock
@@ -50,7 +50,7 @@ def test_prompt_response_exit():
     )
 
 
-def test_submit_echo_drops_blank_lines():
+def test_submit_echo_drops_blank_lines() -> None:
     term = harness.Terminal(
         """
         text Hello from mock
@@ -87,7 +87,7 @@ printf '%s edited\\n' "$text" > "$1"
 """
 
 
-def test_editor_round_trip():
+def test_editor_round_trip() -> None:
     editor = harness.scratch_dir() / "editor"
     editor.write_text(FAKE_EDITOR)
     editor.chmod(0o755)

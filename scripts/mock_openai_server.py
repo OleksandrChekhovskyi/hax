@@ -12,8 +12,8 @@ Then run hax against it:
     export HAX_OPENAI_API_KEY=test HAX_MODEL=mock
     ./build/hax
 
-The mode controls the response; request content is ignored. Use ``--help`` for
-available failure, interruption, slow-stream, and tool-call modes.
+The mode controls the response; request content is ignored. Use ``--help`` for available failure,
+interruption, slow-stream, and tool-call modes.
 """
 
 from __future__ import annotations
@@ -212,8 +212,7 @@ class MockHandler(BaseHTTPRequestHandler):
             self.send_retry_after_header()
             self.end_headers()
             self.write_event(
-                '{"error":{"message":"upstream rate limit",'
-                '"type":"rate_limit_error"}}'
+                '{"error":{"message":"upstream rate limit","type":"rate_limit_error"}}'
             )
             return True
 
@@ -291,8 +290,8 @@ class MockHandler(BaseHTTPRequestHandler):
         self.write_done()
 
     def serve_hang(self, request_number: int) -> None:
-        # Headers are already out, so the client sees an accepted request that produces no
-        # events. Closing without a finish reason counts as a mid-stream death and is retried.
+        # Headers are already out, so the client sees an accepted request that produces no events.
+        # Closing without a finish reason counts as a mid-stream death and is retried.
         if request_number <= self.fail_count:
             self.hold_before_failure()
             return
@@ -308,9 +307,7 @@ class MockHandler(BaseHTTPRequestHandler):
     def serve_mid_tool(self) -> None:
         self.write_event(delta_chunk("Let me run that for you. "))
         time.sleep(FAST_CHUNK_DELAY_SECONDS)
-        self.write_event(
-            tool_call_chunk("call_mid_1", "bash", '{"command":"echo hi"}')
-        )
+        self.write_event(tool_call_chunk("call_mid_1", "bash", '{"command":"echo hi"}'))
         self.write_event(finish_chunk("tool_calls"))
         self.close_with_reset()
 
@@ -330,9 +327,7 @@ class MockHandler(BaseHTTPRequestHandler):
     def serve_tool_call(self, request_number: int) -> None:
         if request_number == 1:
             self.write_event(delta_chunk("Running a quick command. "))
-            self.write_event(
-                tool_call_chunk("call_1", "bash", '{"command":"echo hello"}')
-            )
+            self.write_event(tool_call_chunk("call_1", "bash", '{"command":"echo hello"}'))
             self.write_event(finish_chunk("tool_calls"))
             self.write_event(usage_chunk(15, 8))
         else:

@@ -9,18 +9,18 @@ full process tree, ``q`` to quit.
 
 Metric notes:
 
-- Private memory is what a process costs beyond shared pages: phys_footprint on macOS (the
-  Activity Monitor "Memory" number), the Private_* total from smaps_rollup on Linux.
+- Private memory is what a process costs beyond shared pages: phys_footprint on macOS (the Activity
+  Monitor "Memory" number), the Private_* total from smaps_rollup on Linux.
 - Memory peaks are kernel lifetime counters on macOS; on Linux, and for subprocess aggregates
   everywhere, they are maxima of sampled values and can miss spikes between samples.
 - CPU time is exact kernel accounting (utime+stime). The subprocess line includes children the
   agent already reaped, so short-lived tool processes count even if never sampled alive.
-- An agent nested inside another watched agent — a subagent, or an agent launched from the
-  outer agent's session — counts toward the outer agent's subprocess totals like any other
-  child. Agents you want to compare should run side by side, not nested.
+- An agent nested inside another watched agent — a subagent, or an agent launched from the outer
+  agent's session — counts toward the outer agent's subprocess totals like any other child. Agents
+  you want to compare should run side by side, not nested.
 
-The monitor excludes itself and its helpers from all numbers, but run it from a separate
-terminal when measuring, so its own work does not sit inside the tree of the agent under test.
+The monitor excludes itself and its helpers from all numbers, but run it from a separate terminal
+when measuring, so its own work does not sit inside the tree of the agent under test.
 """
 
 from __future__ import annotations
@@ -43,9 +43,7 @@ from typing import Final
 
 signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 
-DEFAULT_WATCH: Final[tuple[str, ...]] = (
-    "hax", "claude", "codex", "opencode", "pi", "llama-server",
-)
+DEFAULT_WATCH: Final[tuple[str, ...]] = ("hax", "claude", "codex", "opencode", "pi", "llama-server")
 
 INTERPRETERS: Final = frozenset({"node", "bun", "deno", "python", "python3", "sh", "bash", "zsh"})
 
@@ -89,17 +87,40 @@ class RusageInfoV4(ctypes.Structure):
     _fields_ = [("ri_uuid", ctypes.c_uint8 * 16)] + [
         (name, ctypes.c_uint64)
         for name in (
-            "ri_user_time", "ri_system_time", "ri_pkg_idle_wkups", "ri_interrupt_wkups",
-            "ri_pageins", "ri_wired_size", "ri_resident_size", "ri_phys_footprint",
-            "ri_proc_start_abstime", "ri_proc_exit_abstime", "ri_child_user_time",
-            "ri_child_system_time", "ri_child_pkg_idle_wkups", "ri_child_interrupt_wkups",
-            "ri_child_pageins", "ri_child_elapsed_abstime", "ri_diskio_bytesread",
-            "ri_diskio_byteswritten", "ri_cpu_time_qos_default", "ri_cpu_time_qos_maintenance",
-            "ri_cpu_time_qos_background", "ri_cpu_time_qos_utility", "ri_cpu_time_qos_legacy",
-            "ri_cpu_time_qos_user_initiated", "ri_cpu_time_qos_user_interactive",
-            "ri_billed_system_time", "ri_serviced_system_time", "ri_logical_writes",
-            "ri_lifetime_max_phys_footprint", "ri_instructions", "ri_cycles",
-            "ri_billed_energy", "ri_serviced_energy", "ri_interval_max_phys_footprint",
+            "ri_user_time",
+            "ri_system_time",
+            "ri_pkg_idle_wkups",
+            "ri_interrupt_wkups",
+            "ri_pageins",
+            "ri_wired_size",
+            "ri_resident_size",
+            "ri_phys_footprint",
+            "ri_proc_start_abstime",
+            "ri_proc_exit_abstime",
+            "ri_child_user_time",
+            "ri_child_system_time",
+            "ri_child_pkg_idle_wkups",
+            "ri_child_interrupt_wkups",
+            "ri_child_pageins",
+            "ri_child_elapsed_abstime",
+            "ri_diskio_bytesread",
+            "ri_diskio_byteswritten",
+            "ri_cpu_time_qos_default",
+            "ri_cpu_time_qos_maintenance",
+            "ri_cpu_time_qos_background",
+            "ri_cpu_time_qos_utility",
+            "ri_cpu_time_qos_legacy",
+            "ri_cpu_time_qos_user_initiated",
+            "ri_cpu_time_qos_user_interactive",
+            "ri_billed_system_time",
+            "ri_serviced_system_time",
+            "ri_logical_writes",
+            "ri_lifetime_max_phys_footprint",
+            "ri_instructions",
+            "ri_cycles",
+            "ri_billed_energy",
+            "ri_serviced_energy",
+            "ri_interval_max_phys_footprint",
             "ri_runnable_time",
         )
     ]
@@ -257,7 +278,7 @@ class Monitor:
         watch: list[str],
         processes: Callable[[], dict[int, Proc]],
         metrics: Callable[[int], Metrics | None],
-    ):
+    ) -> None:
         self.watch = watch
         self.processes = processes
         self.metrics = metrics
@@ -283,9 +304,7 @@ class Monitor:
 
         # A match nested under another match — a subagent, a router worker — is workload of
         # the outermost agent, so only matches with no watched ancestor become rows.
-        roots = {
-            pid for pid in watched if self._watched_ancestor(procs, watched, pid) is None
-        }
+        roots = {pid for pid in watched if self._watched_ancestor(procs, watched, pid) is None}
         self._prune_exited(roots, watched)
 
         memo: dict[int, Metrics] = {}
@@ -320,8 +339,9 @@ class Monitor:
             for depth, pid in self._descendants(children, root):
                 m = metric(pid)
                 tree.append(
-                    TreeEntry(depth, procs[pid], m.mem, peak(pid, m), rate(("p", pid), m.cpu),
-                              m.cpu)
+                    TreeEntry(
+                        depth, procs[pid], m.mem, peak(pid, m), rate(("p", pid), m.cpu), m.cpu
+                    )
                 )
 
             kids_mem = sum(e.mem for e in tree)
@@ -443,8 +463,12 @@ def render(rows: list[Row], watch: list[str], tree_mode: bool, style: Style) -> 
         lines.append(
             style.bold
             + table_line(
-                row.name, str(row.pid), fmt_mem(row.mem), fmt_mem(row.mem_peak),
-                fmt_pct(row.cpu_pct), fmt_cpu_time(row.cpu_time),
+                row.name,
+                str(row.pid),
+                fmt_mem(row.mem),
+                fmt_mem(row.mem_peak),
+                fmt_pct(row.cpu_pct),
+                fmt_cpu_time(row.cpu_time),
             )
             + style.reset
         )
@@ -453,17 +477,22 @@ def render(rows: list[Row], watch: list[str], tree_mode: bool, style: Style) -> 
                 lines.append(
                     table_line(
                         "  " * entry.depth + entry.proc.label,
-                        str(entry.proc.pid), fmt_mem(entry.mem),
+                        str(entry.proc.pid),
+                        fmt_mem(entry.mem),
                         fmt_mem(entry.mem_peak) if entry.mem_peak else "-",
-                        fmt_pct(entry.cpu_pct), fmt_cpu_time(entry.cpu_time),
+                        fmt_pct(entry.cpu_pct),
+                        fmt_cpu_time(entry.cpu_time),
                     )
                 )
         elif row.kids_ever:
             lines.append(
                 style.dim
                 + table_line(
-                    f"  +{row.kids} procs", "", fmt_mem(row.kids_mem),
-                    fmt_mem(row.kids_mem_peak), fmt_pct(row.kids_cpu_pct),
+                    f"  +{row.kids} procs",
+                    "",
+                    fmt_mem(row.kids_mem),
+                    fmt_mem(row.kids_mem_peak),
+                    fmt_pct(row.kids_cpu_pct),
                     fmt_cpu_time(row.kids_cpu_time),
                 )
                 + style.reset
@@ -500,7 +529,7 @@ def run_interactive(monitor: Monitor, args: argparse.Namespace) -> None:
             f"  every {args.interval:g}s  {style.dim}t: tree  q: quit{style.reset}"
         )
         body = render(rows, monitor.watch, tree_mode, style)
-        frame = "\n".join(line + f"{ESC}[K" for line in [title, ""] + body)
+        frame = "\n".join(line + f"{ESC}[K" for line in [title, "", *body])
         sys.stdout.write(f"{ESC}[H{frame}{ESC}[J")
         sys.stdout.flush()
 
@@ -554,11 +583,17 @@ def main() -> int:
     )
     parser.add_argument("names", nargs="*", help="watch these names instead of the default list")
     parser.add_argument(
-        "--add", action="append", default=[], metavar="NAME",
+        "--add",
+        action="append",
+        default=[],
+        metavar="NAME",
         help="watch NAME in addition to the default list",
     )
     parser.add_argument(
-        "--interval", type=positive_float, default=1.0, metavar="SEC",
+        "--interval",
+        type=positive_float,
+        default=1.0,
+        metavar="SEC",
         help="sample interval (default 1.0)",
     )
     parser.add_argument("--tree", action="store_true", help="start with process trees expanded")
@@ -566,7 +601,9 @@ def main() -> int:
         "--plain", action="store_true", help="print snapshots instead of the live screen"
     )
     parser.add_argument(
-        "--samples", type=positive_int, metavar="N",
+        "--samples",
+        type=positive_int,
+        metavar="N",
         help="exit after N samples (useful with --plain)",
     )
     args = parser.parse_args()
