@@ -73,22 +73,22 @@ static void test_every_provider_reports_those_with_credentials(void)
 
 static void test_unwritable_report_fails(void)
 {
-    int full_fd = open("/dev/full", O_WRONLY);
-    if (full_fd < 0)
-        T_SKIP("no /dev/full");
+    /* Writes to a read-only descriptor fail everywhere, unlike /dev/full, which macOS lacks. */
+    int readonly_fd = open("/dev/null", O_RDONLY);
+    EXPECT(readonly_fd >= 0);
     struct loopback server = {0};
     if (serve_opencode_usage(&server) != 0) {
-        close(full_fd);
+        close(readonly_fd);
         return;
     }
 
     fflush(stdout);
     int saved_fd = dup(STDOUT_FILENO);
-    dup2(full_fd, STDOUT_FILENO);
+    dup2(readonly_fd, STDOUT_FILENO);
     int status = usage_cli_run(NULL);
     dup2(saved_fd, STDOUT_FILENO);
     close(saved_fd);
-    close(full_fd);
+    close(readonly_fd);
     clearerr(stdout);
     EXPECT(status == 1);
 
