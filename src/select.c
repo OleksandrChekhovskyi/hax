@@ -578,7 +578,7 @@ static void commit_selection(struct agent_state *state, struct provider *provide
         config_set_override("model", model);
     if (effort)
         config_set_override("effort", effort);
-    agent_apply_settings(state, provider, announce);
+    state->ops->apply_settings(state, provider, announce);
     provider->model_discovered = model_discovered;
     persist_selection(state, provider_id, model, effort, model_discovered);
 }
@@ -1061,7 +1061,7 @@ int select_preset(struct agent_state *state, const char *name, int announce)
     }
 
     config_snapshot_free(snapshot);
-    agent_apply_settings(state, candidate, announce ? APPLY_BANNER_WHEN_EMPTY : APPLY_SILENT);
+    state->ops->apply_settings(state, candidate, announce ? APPLY_BANNER_WHEN_EMPTY : APPLY_SILENT);
 
     /* Persist the name only after application succeeds, keeping its definition authoritative. */
     if (config_persist_state("preset", name) != 0) {
@@ -1358,7 +1358,7 @@ void select_restore_session(struct agent_state *state, const char *provider_id, 
         return;
     }
     config_snapshot_free(snapshot);
-    agent_apply_settings(state, candidate, APPLY_BANNER_WHEN_EMPTY);
+    state->ops->apply_settings(state, candidate, APPLY_BANNER_WHEN_EMPTY);
     free(current_id);
 }
 
@@ -1451,7 +1451,7 @@ static void commit_setting(struct agent_state *state, const struct config_settin
                            const char *value)
 {
     config_set_override(setting->key, value);
-    agent_display_refresh(state);
+    state->ops->display_refresh(state);
     state->session->compact_failures = 0;
     note_current_setting(state, setting);
 }

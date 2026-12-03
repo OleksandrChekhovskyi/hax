@@ -103,8 +103,18 @@ static char *format_provenance(const struct session_label *label)
     return provenance;
 }
 
+static char *(*runner)(const char *cwd, const char *exclude_path, int *picker_opened);
+
+void session_picker_set_runner(char *(*run)(const char *cwd, const char *exclude_path,
+                                            int *picker_opened))
+{
+    runner = run;
+}
+
 char *session_picker_run(const char *cwd, const char *exclude_path, int *picker_opened)
 {
+    if (runner)
+        return runner(cwd, exclude_path, picker_opened);
     if (picker_opened)
         *picker_opened = 0;
 

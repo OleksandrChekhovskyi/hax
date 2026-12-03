@@ -21,8 +21,34 @@ enum agent_resume_reason {
     AGENT_RESUME_ERROR,
 };
 
+/* How agent_apply_settings confirms a selection. */
+enum apply_announce {
+    APPLY_SILENT,
+    /* A whole selection set at once, as by a preset or the pickers, redraws the banner before the
+     * conversation starts, like startup; mid-conversation a banner would imply a reset. */
+    APPLY_BANNER_WHEN_EMPTY,
+    /* A single typed change prints one "switched to" line even before the conversation starts. */
+    APPLY_SWITCH_LINE,
+};
+
+struct agent_state;
+
+/* State transitions that slash commands and selectors request from the REPL; agent_run supplies
+ * the agent_* functions below. */
+struct agent_ops {
+    void (*new_conversation)(struct agent_state *state);
+    void (*resume_session)(struct agent_state *state, const char *path);
+    int (*compact)(struct agent_state *state, const char *instructions, enum compact_reason reason);
+    void (*undo)(struct agent_state *state, size_t turn_index);
+    void (*fork_conversation)(struct agent_state *state, size_t turn_index);
+    void (*apply_settings)(struct agent_state *state, struct provider *provider,
+                           enum apply_announce announce);
+    void (*display_refresh)(struct agent_state *state);
+};
+
 /* Live interactive state shared by the REPL and its command handlers. */
 struct agent_state {
+    const struct agent_ops *ops;
     struct agent_session *session;
     struct provider *provider; /* owned live provider; replacement destroys the previous one */
     struct transcript_log *transcript;
@@ -60,16 +86,6 @@ void agent_undo(struct agent_state *state, size_t turn_index);
  * Requires a materialized session log. Failure leaves the live conversation and original branch
  * unchanged. */
 void agent_fork(struct agent_state *state, size_t turn_index);
-
-/* How agent_apply_settings confirms a selection. */
-enum apply_announce {
-    APPLY_SILENT,
-    /* A whole selection set at once, as by a preset or the pickers, redraws the banner before the
-     * conversation starts, like startup; mid-conversation a banner would imply a reset. */
-    APPLY_BANNER_WHEN_EMPTY,
-    /* A single typed change prints one "switched to" line even before the conversation starts. */
-    APPLY_SWITCH_LINE,
-};
 
 /* Re-resolve the session against `provider`, which transfers into `state` when distinct from the
  * live provider. A provider without a configured or default model leaves the model unset until

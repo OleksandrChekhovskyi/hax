@@ -8,4 +8,8 @@
  * terminal setup failure; /resume uses it for display bookkeeping. */
 char *session_picker_run(const char *cwd, const char *exclude_path, int *picker_opened);
 
+/* Route session_picker_run to `run` instead of the terminal; NULL restores the terminal picker. */
+void session_picker_set_runner(char *(*run)(const char *cwd, const char *exclude_path,
+                                            int *picker_opened));
+
 #endif /* HAX_SESSION_PICKER_H */

@@ -1114,7 +1114,17 @@ int agent_run(struct provider **provider_io, const struct hax_opts *options)
         transcript_log_open(session.system_prompt, session.tools, session.n_tools);
     /* Slash handlers borrow this frame. Keep the session log on state because /resume can replace
      * and close it mid-run. */
-    struct agent_state state = {.session = &session,
+    static const struct agent_ops ops = {
+        .new_conversation = agent_new_conversation,
+        .resume_session = agent_resume_session,
+        .compact = agent_compact,
+        .undo = agent_undo,
+        .fork_conversation = agent_fork,
+        .apply_settings = agent_apply_settings,
+        .display_refresh = agent_display_refresh,
+    };
+    struct agent_state state = {.ops = &ops,
+                                .session = &session,
                                 .provider = current_provider,
                                 .transcript = transcript,
                                 .render = &render};
