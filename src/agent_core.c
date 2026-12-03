@@ -58,13 +58,22 @@ static const char DEFAULT_SYSTEM_PROMPT[] =
 static const struct tool *const TOOLS[] = {
     &TOOL_READ, &TOOL_EDIT, &TOOL_WRITE, &TOOL_BASH, &TOOL_TASK_WAIT,
 };
-static const size_t N_TOOLS = sizeof(TOOLS) / sizeof(TOOLS[0]);
+#define N_TOOLS (sizeof(TOOLS) / sizeof(TOOLS[0]))
+
+static const struct tool *const *active_tools = TOOLS;
+static size_t n_active_tools = N_TOOLS;
+
+void agent_set_tools(const struct tool *const *table, size_t count)
+{
+    active_tools = table ? table : TOOLS;
+    n_active_tools = table ? count : N_TOOLS;
+}
 
 const struct tool *agent_find_tool(const char *name)
 {
-    for (size_t i = 0; i < N_TOOLS; i++) {
-        if (strcmp(TOOLS[i]->def.name, name) == 0)
-            return TOOLS[i];
+    for (size_t i = 0; i < n_active_tools; i++) {
+        if (strcmp(active_tools[i]->def.name, name) == 0)
+            return active_tools[i];
     }
     return NULL;
 }
@@ -225,10 +234,10 @@ void agent_session_init(struct agent_session *session, struct provider *provider
     session->effort = resolve_effort(provider, session->model);
 
     if (!opts->raw) {
-        session->tools = xmalloc(N_TOOLS * sizeof(*session->tools));
-        for (size_t i = 0; i < N_TOOLS; i++) {
+        session->tools = xmalloc(n_active_tools * sizeof(*session->tools));
+        for (size_t i = 0; i < n_active_tools; i++) {
             const struct tool_def *def =
-                TOOLS[i]->advertise ? TOOLS[i]->advertise() : &TOOLS[i]->def;
+                active_tools[i]->advertise ? active_tools[i]->advertise() : &active_tools[i]->def;
             if (def)
                 session->tools[session->n_tools++] = *def;
         }

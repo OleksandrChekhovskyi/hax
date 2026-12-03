@@ -12,19 +12,6 @@
 #include "turn.h"
 #include "xalloc.h"
 
-/* agent_core's static tool table requires these link-time stand-ins. */
-static char *stub_run(const char *args, struct tool_run_ctx *ctx)
-{
-    (void)args;
-    (void)ctx;
-    return xstrdup("");
-}
-
-const struct tool TOOL_READ = {.def = {.name = "read"}, .run = stub_run};
-const struct tool TOOL_EDIT = {.def = {.name = "edit"}, .run = stub_run};
-const struct tool TOOL_WRITE = {.def = {.name = "write"}, .run = stub_run};
-const struct tool TOOL_BASH = {.def = {.name = "bash"}, .run = stub_run};
-
 static void test_session_append(void)
 {
     struct agent_session session = {0};
@@ -71,6 +58,20 @@ static void test_find_tool(void)
     EXPECT(agent_find_tool("edit") == &TOOL_EDIT);
     EXPECT(agent_find_tool("nonexistent") == NULL);
     EXPECT(agent_find_tool("") == NULL);
+}
+
+static void test_set_tools_replaces_and_restores(void)
+{
+    static const struct tool PROBE = {.def = {.name = "probe"}};
+    static const struct tool *const TABLE[] = {&PROBE};
+
+    agent_set_tools(TABLE, 1);
+    EXPECT(agent_find_tool("probe") == &PROBE);
+    EXPECT(agent_find_tool("read") == NULL);
+
+    agent_set_tools(NULL, 0);
+    EXPECT(agent_find_tool("probe") == NULL);
+    EXPECT(agent_find_tool("read") == &TOOL_READ);
 }
 
 static char *build_test_system_prompt(int raw)
@@ -934,6 +935,7 @@ int main(void)
     test_session_append();
     test_last_response_skips_empty_messages();
     test_find_tool();
+    test_set_tools_replaces_and_restores();
     test_build_system_prompt_raw();
     test_build_system_prompt_explicit_empty();
     test_build_system_prompt_none_sentinel();

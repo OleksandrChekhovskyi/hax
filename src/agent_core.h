@@ -29,6 +29,11 @@ struct hax_opts {
     int json;                  /* one-shot: stream conversation records as JSONL on stdout */
 };
 
+/* Replace the tools that agent_find_tool resolves and new sessions advertise. `table` is borrowed
+ * and must outlive its use; NULL restores the built-in tools. Swap it only between sessions: a
+ * session advertises the tools present at its init but resolves calls later. */
+void agent_set_tools(const struct tool *const *table, size_t count);
+
 const struct tool *agent_find_tool(const char *name);
 
 /* Return the configured provider id, or the live provider's borrowed name when unset. */

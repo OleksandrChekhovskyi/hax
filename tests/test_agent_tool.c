@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "agent_core.h"
 #include "agent_tool.h"
 #include "harness.h"
 #include "item.h"
@@ -36,14 +37,13 @@ static void record_display(const char *bytes, size_t n, void *data)
     display_calls++;
 }
 
-const struct tool TOOL_READ = {
+static const struct tool REWRITING_TOOL = {
     .def = {.name = "read"},
     .run = record_run,
     .preprocess_args = rewrite_args,
 };
-const struct tool TOOL_BASH = {.def = {.name = "bash"}, .run = record_run};
-const struct tool TOOL_WRITE = {.def = {.name = "write"}, .run = record_run};
-const struct tool TOOL_EDIT = {.def = {.name = "edit"}, .run = record_run};
+static const struct tool PLAIN_TOOL = {.def = {.name = "bash"}, .run = record_run};
+static const struct tool *const TOOLS[] = {&REWRITING_TOOL, &PLAIN_TOOL};
 
 static struct item make_call(const char *name, const char *args)
 {
@@ -63,7 +63,7 @@ static void test_preprocess_run_and_result(void)
     display_calls = 0;
 
     agent_tool_call_init(&tc, &call);
-    EXPECT(tc.tool == &TOOL_READ);
+    EXPECT(tc.tool == &REWRITING_TOOL);
     EXPECT(preprocess_calls == 1);
     EXPECT_STR_EQ(call.tool_arguments_json, "{\"path\":\"original\"}");
     EXPECT_STR_EQ(tc.effective.tool_arguments_json, "{\"path\":\"rewritten\"}");
@@ -117,7 +117,7 @@ static void test_unmodified_args(void)
     struct agent_tool_call tc;
     agent_tool_call_init(&tc, &call);
 
-    EXPECT(tc.tool == &TOOL_BASH);
+    EXPECT(tc.tool == &PLAIN_TOOL);
     EXPECT(tc.owned_args_json == NULL);
     EXPECT(tc.effective.tool_arguments_json == call.tool_arguments_json);
 
@@ -233,6 +233,7 @@ static void test_image_budget_ignores_plain_result(void)
 
 int main(void)
 {
+    agent_set_tools(TOOLS, sizeof(TOOLS) / sizeof(TOOLS[0]));
     test_preprocess_run_and_result();
     test_result_make_interrupted_provenance();
     test_unknown_tool();

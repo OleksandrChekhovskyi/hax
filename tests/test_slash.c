@@ -12,23 +12,10 @@
 #include "output.h"
 #include "select.h"
 #include "slash.h"
-#include "tool.h"
 #include "xalloc.h"
 #include "render/render_ctx.h"
 #include "terminal/input_core.h"
 #include "text/completion.h"
-
-/* Link-only tool stubs; slash tests never invoke them. */
-static char *stub_run(const char *args, struct tool_run_ctx *ctx)
-{
-    (void)args;
-    (void)ctx;
-    return xstrdup("");
-}
-const struct tool TOOL_READ = {.def = {.name = "read"}, .run = stub_run};
-const struct tool TOOL_BASH = {.def = {.name = "bash"}, .run = stub_run};
-const struct tool TOOL_WRITE = {.def = {.name = "write"}, .run = stub_run};
-const struct tool TOOL_EDIT = {.def = {.name = "edit"}, .run = stub_run};
 
 /* Link-only agent stubs retain the session effects asserted below. */
 void agent_new_conversation(struct agent_state *state)

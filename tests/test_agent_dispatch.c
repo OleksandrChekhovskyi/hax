@@ -4,6 +4,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "agent_core.h"
 #include "agent_dispatch.h"
 #include "harness.h"
 #include "item.h"
@@ -12,7 +13,6 @@
 #include "xalloc.h"
 #include "render/disp.h"
 #include "render/footer.h"
-#include "render/markdown.h"
 #include "render/render_ctx.h"
 #include "system/locale.h"
 
@@ -54,56 +54,12 @@ static const struct tool TOOL_READ_STUB = {
     .display = {.arg_name = "path"},
 };
 
-/* agent_find_tool lives in agent_core.c alongside the full tool table; stub it
- * so this test links only its own tools and the render stack. */
-const struct tool *agent_find_tool(const char *name)
-{
-    if (strcmp(name, "write") == 0)
-        return &TOOL_WRITE;
-    if (strcmp(name, "mode-probe") == 0)
-        return &TOOL_MODE_PROBE;
-    if (strcmp(name, "tail-probe") == 0)
-        return &TOOL_TAIL_PROBE;
-    if (strcmp(name, "read") == 0)
-        return &TOOL_READ_STUB;
-    return NULL;
-}
-
-/* These stubs are not called because the fixtures leave render.md NULL. */
-int md_cols(void)
-{
-    return 0;
-}
-
-void md_reset(struct md_renderer *m, int wrap_width)
-{
-    (void)m;
-    (void)wrap_width;
-}
-
-void md_feed(struct md_renderer *m, const char *s, size_t n)
-{
-    (void)m;
-    (void)s;
-    (void)n;
-}
-
-void md_flush(struct md_renderer *m)
-{
-    (void)m;
-}
-
-void md_set_styled(struct md_renderer *m, int on)
-{
-    (void)m;
-    (void)on;
-}
-
-int md_in_table(const struct md_renderer *m)
-{
-    (void)m;
-    return 0;
-}
+static const struct tool *const TOOLS[] = {
+    &TOOL_WRITE,
+    &TOOL_MODE_PROBE,
+    &TOOL_TAIL_PROBE,
+    &TOOL_READ_STUB,
+};
 
 /* ---- stdout capture (freopen → regular file, so isatty()→0 and the
  * spinner stays synchronous; same approach as test_tool_render). ---- */
@@ -293,6 +249,7 @@ static void test_collapsed_reads_share_a_row_until_it_is_full(void)
 
 int main(void)
 {
+    agent_set_tools(TOOLS, sizeof(TOOLS) / sizeof(TOOLS[0]));
     cap_init();
     test_blank_content_summary_row_displayed();
     test_control_only_content_summary_row_displayed();
