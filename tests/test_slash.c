@@ -68,12 +68,6 @@ void agent_fork(struct agent_state *state, size_t turn_index)
     (void)state;
     (void)turn_index;
 }
-struct picker_opts;
-long picker_run(const struct picker_opts *opts)
-{
-    (void)opts;
-    return -1;
-}
 
 /* Stubs copy borrowed arguments, which the dispatcher frees once the handler returns. */
 static void record_argument(char **slot, const char *value)

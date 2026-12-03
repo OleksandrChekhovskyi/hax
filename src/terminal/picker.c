@@ -585,8 +585,17 @@ static enum picker_input_result process_input_byte(struct picker_core *core, uns
     return PICKER_INPUT_CONTINUE;
 }
 
+static long (*runner)(const struct picker_opts *options);
+
+void picker_set_runner(long (*run)(const struct picker_opts *options))
+{
+    runner = run;
+}
+
 long picker_run(const struct picker_opts *options)
 {
+    if (runner)
+        return runner(options);
     if (!options || !isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO))
         return -1;
     if (options->item_count == 0) {

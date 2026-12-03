@@ -55,7 +55,7 @@ static char g_picked_description[256];
 static int g_picker_calls;
 static char g_offered_labels[512]; /* the last picker's labels, each followed by '\n' */
 
-long picker_run(const struct picker_opts *options)
+static long scripted_picker(const struct picker_opts *options)
 {
     g_picker_calls++;
     g_offered_labels[0] = '\0';
@@ -847,6 +847,7 @@ static void test_preset_applies_whole_selection(void)
 
 int main(void)
 {
+    picker_set_runner(scripted_picker);
     test_unknown_setting();
     test_readonly_paths();
     test_set_and_default();

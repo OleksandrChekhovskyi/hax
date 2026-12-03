@@ -123,6 +123,7 @@ test_sources = [
     'terminal/test_interrupt.c',
     'terminal/test_live_region.c',
     'terminal/test_notify.c',
+    'terminal/test_picker.c',
     'terminal/test_picker_core.c',
     'terminal/test_sgr.c',
     'terminal/test_theme.c',
