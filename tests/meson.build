@@ -214,3 +214,6 @@ foreach name : e2e_scenarios
         timeout: 60,
     )
 endforeach
+
+# The build, test, and lint driver behind the Makefile.
+test('scripts/check', python, args: [files('scripts/test_check.py')])

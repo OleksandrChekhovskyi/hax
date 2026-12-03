@@ -52,7 +52,7 @@ printf 'jansson %s OK\n' "$JANSSON_VERSION"
 PKG_CONFIG_PATH=$deps/prefix/lib/pkgconfig meson setup $wipe "$BUILD_DIR" --buildtype=release \
     -Dc_args=-Werror=unguarded-availability
 
-scripts/check.sh test
+scripts/check.py test
 
 bin=$BUILD_DIR/hax
 # A library from Homebrew or another prefix would be missing on users' machines.

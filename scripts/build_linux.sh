@@ -150,7 +150,7 @@ wipe=
 PKG_CONFIG_PATH=$deps/prefix/lib/pkgconfig meson setup $wipe "$BUILD_DIR" --buildtype=release \
     -Dprefer_static=true -Dc_link_args='-static -Wl,-z,pack-relative-relocs -Wl,--gc-sections'
 
-scripts/check.sh test
+scripts/check.py test
 
 bin=$BUILD_DIR/hax
 if readelf --program-headers "$bin" | grep -q INTERP ||

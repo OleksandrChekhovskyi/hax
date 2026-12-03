@@ -61,11 +61,15 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install dependencies
         run: scripts/install_deps.sh ci ${{ matrix.lint && 'lint' || '' }}
-      - name: Build and test
-        run: make tests
+      # V=1 relays every runner's full output: CI logs are read after the fact, often to
+      # diagnose a failure that does not reproduce locally.
+      - name: Build
+        run: make V=1
+      - name: Test
+        run: make tests V=1
       - name: Lint
         if: ${{ matrix.lint }}
-        run: make lint
+        run: make lint V=1
 
   # GitHub has no BSD runners, so these boot a QEMU guest on a Linux runner and
   # take longer than the container jobs above. They cannot join that matrix: the
@@ -97,5 +101,7 @@ jobs:
           version: ${{ matrix.version }}
       - name: Install dependencies
         run: scripts/install_deps.sh ci
-      - name: Build and test
-        run: make tests
+      - name: Build
+        run: make V=1
+      - name: Test
+        run: make tests V=1
