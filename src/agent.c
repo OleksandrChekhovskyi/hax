@@ -99,17 +99,18 @@ void agent_display_refresh(struct agent_state *state)
         render->md = md_new(md_emit_to_disp, &render->disp, md_cols());
 }
 
-/* Show one summary per user turn: its duration, the latest context snapshot, and cumulative
- * session spend. Wrap only at segment boundaries to keep values intact. */
+/* Show one summary per user turn: its duration, the latest context snapshot, tokens per second,
+ * and cumulative session spend. Wrap only at segment boundaries to keep values intact. */
 static void display_stats_line(struct render_ctx *render, const struct provider *provider,
-                               const struct agent_session *session, long elapsed_ms)
+                               const struct agent_session *session, long elapsed_ms, size_t floor)
 {
     struct agent_stats stats;
     agent_stats_collect(session, 0, 0, provider, &stats);
+    float tps = agent_last_request_tps(session, floor);
     char segments[AGENT_STATS_MAX_SEGMENTS][AGENT_STATS_SEGMENT_LEN];
     int segment_count = agent_format_stats_segments(
         segments, stats.context_tokens, model_meta_context(provider, session->model), elapsed_ms,
-        stats.total.spend, stats.total.spend_estimated);
+        tps, stats.total.spend, stats.total.spend_estimated);
     if (segment_count == 0)
         return;
 
@@ -591,8 +592,14 @@ static void replay_user_turn(struct render_ctx *render, const struct agent_sessi
     disp_commit_newlines(&render->disp);
     disp_flush(&render->disp);
     /* A resumed screen ends as the original did, with the last user turn's stats. */
-    if (provider)
-        display_stats_line(render, provider, session, session->last_user_turn_ms);
+    if (provider) {
+        size_t idx;
+        size_t turn_count = agent_user_turn_count(session) - 1;
+        turn_count = turn_count == (size_t)-1 ? 0 : turn_count;
+        int success = agent_user_turn_item_index(session, turn_count, &idx);
+        idx = success == 0 ? idx : session->n_items;
+        display_stats_line(render, provider, session, session->last_user_turn_ms, idx);
+    }
 }
 
 void agent_resume_session(struct agent_state *state, const char *path)
@@ -1304,7 +1311,7 @@ int agent_run(struct provider **provider_io, const struct hax_opts *options)
         session_log_user_turn(state.session_log, user_turn_ms);
 
         if (!user_turn_errored)
-            display_stats_line(&render, current_provider, &session, user_turn_ms);
+            display_stats_line(&render, current_provider, &session, user_turn_ms, user_turn_from);
 
         notify_user_turn_end(&loop_result, &session, user_turn_from);
         /* Only now: the watcher records the focus changes notify_user_turn_end() decides on. */

@@ -16,6 +16,8 @@ void attempt_log_init(struct attempt_log *log)
 {
     memset(log, 0, sizeof(*log));
     log->attempt_started_ms = monotonic_ms();
+    log->first_token_offset_ms = -1;
+    log->generating = 0;
 }
 
 void attempt_log_record(struct attempt_log *log, const struct stream_usage *usage,
@@ -26,12 +28,14 @@ void attempt_log_record(struct attempt_log *log, const struct stream_usage *usag
         struct attempt *last = &log->attempts[log->count - 1];
         agent_usage_add(&last->usage, usage);
         last->elapsed_ms += now_ms - log->attempt_started_ms;
+        last->first_token_offset_ms = -1;
     } else {
         struct attempt *attempt = &log->attempts[log->count++];
         attempt->usage = *usage;
         /* A retry backoff cut short by the clock cannot make an attempt shorter than nothing. */
         long elapsed_ms = now_ms - log->attempt_started_ms;
         attempt->elapsed_ms = elapsed_ms > 0 ? elapsed_ms : 0;
+        attempt->first_token_offset_ms = log->first_token_offset_ms;
         attempt->response_id = response && response->id ? xstrdup(response->id) : NULL;
         attempt->served_model = response && response->model ? xstrdup(response->model) : NULL;
         attempt->route = response && response->route ? xstrdup(response->route) : NULL;
@@ -45,6 +49,8 @@ void attempt_log_retry(struct attempt_log *log, const struct stream_usage *usage
         attempt_log_record(log, usage, NULL);
     else
         log->attempt_started_ms = monotonic_ms();
+    log->first_token_offset_ms = -1;
+    log->generating = 0;
     if (delay_ms > 0)
         log->attempt_started_ms += delay_ms;
 }
@@ -116,7 +122,8 @@ void agent_usage_add(struct stream_usage *sum, const struct stream_usage *extra)
 }
 
 struct turn_usage *agent_turn_usage_new(const struct stream_usage *usage, long elapsed_ms,
-                                        const struct provider *provider, const char *model)
+                                        long first_token_offset_ms, const struct provider *provider,
+                                        const char *model)
 {
     if (!agent_usage_is_reported(usage) && elapsed_ms < 0)
         return NULL;
@@ -124,6 +131,7 @@ struct turn_usage *agent_turn_usage_new(const struct stream_usage *usage, long e
     struct turn_usage *turn_usage = xmalloc(sizeof(*turn_usage));
     turn_usage->usage = *usage;
     turn_usage->elapsed_ms = elapsed_ms;
+    turn_usage->first_token_offset_ms = first_token_offset_ms;
     turn_usage->cost_input = -1;
     turn_usage->cost_cache_read = -1;
     turn_usage->cost_cache_write = -1;
