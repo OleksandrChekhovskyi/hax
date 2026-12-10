@@ -4,6 +4,10 @@ Guidance for AI agents working in this repository. Keep this file high-level: co
 architecture seams, and durable conventions belong here; module-level details belong in code or
 headers.
 
+Before preparing an upstream contribution, read [CONTRIBUTING.md](CONTRIBUTING.md). Do not open
+upstream issues or pull requests, or post comments or reviews, on a contributor's behalf. Prepare
+code, tests, and attributed notes locally; leave the GitHub conversation to the contributor.
+
 ## Build, test, lint
 
 ```sh

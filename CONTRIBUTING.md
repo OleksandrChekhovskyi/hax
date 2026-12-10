@@ -1,64 +1,62 @@
 # Contributing
 
-hax is developed with coding agents, as most contributions to it will be. Whether a model wrote the
-patch is not the interesting question: code generation is cheap, while identifying worthwhile
-problems and delivering thoroughly validated changes is not. This guide is about the expensive part.
+If hax works for you, the most helpful thing you can do is tell someone who might find it useful.
+Next is reporting a problem you've actually encountered. Straightforward bug fixes and small,
+focused improvements are welcome too. If you run into a provider quirk, please report what went
+wrong. Testing against the real service is especially helpful.
 
-## Start with the problem
+## Report a problem or propose a change
 
-For features, behavioral changes, and non-trivial fixes, open an issue first. Keep it concise and
-describe in your own words:
+Search open and closed issues and PRs first. For a bug, describe what you ran, what happened, and
+what you expected. Include the hax version and, if relevant, the provider and model. A short repro
+helps; if the problem is intermittent, mention when you've seen it. You don't need a diagnosis or
+a patch for a report to be useful.
 
-- what happened or what you want to accomplish;
-- a concrete example or minimal reproduction;
-- why it matters; and
-- the desired behavior.
+**Send a PR directly** for a straightforward fix or small improvement when the intended behavior is
+clear and there's no design decision to settle.
 
-Check [`docs/philosophy.md`](docs/philosophy.md) before proposing new functionality: many omissions
-are deliberate. Please wait for agreement on the problem and scope before implementing it. Small,
-obvious corrections do not need prior discussion.
+**Ask first** for features, behavior changes, non-trivial fixes, or new providers. Describe the use
+case in an issue and say if you'd like to implement it. Wait for a maintainer to agree that a PR
+for that scope is welcome **before writing the patch**. An open issue or a confirmed bug is not
+that agreement. Check the [project philosophy](docs/philosophy.md) for deliberate omissions. For a
+new provider, explain what the [existing configuration](docs/providers.md) can't do or why shipping
+support would benefit users more broadly.
 
-## Prepare the change
+Please keep ecosystem-specific packaging and development environments, such as Nix flakes,
+downstream. A portability bug you find while packaging hax is still welcome here.
 
-[`AGENTS.md`](AGENTS.md) is the working reference for build, test, style, and architecture; the
-[README](README.md#from-source) covers installing the build dependencies.
-`scripts/install_deps.sh tests` adds what `make tests` needs, and `scripts/install_deps.sh lint`
-what `make lint` needs, on the platforms that support the lint toolchain.
+## Keep GitHub discussion human
 
-Do not submit first-pass agent output. Before opening a pull request:
+Use coding agents if you like. Write and post issues, PR descriptions, comments, and review replies
+yourself, in your own words. Translation, dictation, and proofreading are fine. Don't send an agent
+to speak for you. Unattended or bulk submissions aren't accepted.
 
-- run agents from the repository root so they read `AGENTS.md`;
-- keep the change to the smallest coherent scope;
-- cover new behavior with a test, or say why none applies;
-- run `make tests` and `make lint`;
-- run `BUILD_DIR=build-asan make tests` when the change touches allocation or object lifetimes, and
-  `build-tsan` when it touches threads;
-- manually verify user-visible behavior where applicable;
-- have a fresh model independently review the issue and the completed change, preferably from a
-  different model family; and
-- personally inspect the result and resolve or account for the review findings.
+A model's research, design suggestion, or review finding can be useful as supporting material.
+Lead with your own observation or question, name the model, and distinguish what you've verified
+from what it suggests. Quote a short excerpt or attach a longer note; the thread should make sense
+without it. For example: “I can reproduce the hang with the command above. Model X suggested the
+parser is waiting for another event; I haven't checked that part.”
 
-The independent review should inspect the relevant complete files, not only the diff, and look for
-correctness problems, regressions, unnecessary complexity, and violations of project conventions.
+## Send a change you can follow through on
 
-## Open the pull request
+Use [AGENTS.md](AGENTS.md) for build, test, and style conventions; the [README](README.md#from-source)
+covers build dependencies. Before requesting review:
 
-Link the motivating issue and concisely state:
+- Inspect the whole change yourself. Keep it focused and cover the behavior with a test, or explain
+  why none applies. Run `make tests` and `make lint`.
+- For allocation or lifetime changes, also run `BUILD_DIR=build-asan make tests`; for threading
+  changes, run `BUILD_DIR=build-tsan make tests`. Manually check user-visible behavior where it
+  applies. For provider changes, say which live service and model you tested, or what remains untested.
+- In the PR, link the agreed scope (or explain the straightforward fix) and say how a reviewer can
+  verify it. If models helped implement or independently review the patch, name them and their roles;
+  if the tool doesn't expose the model, say so.
 
-- why the change is needed;
-- what changed;
-- exactly how it was verified and how a reviewer can confirm it; and
-- which models implemented and independently reviewed it.
-
-Open the pull request only when you consider it merge-ready. Generated prose is fine as an editing
-aid, but issues, pull requests, and review responses must reflect claims and reasoning that you
-personally understand and can substantiate.
-
-Maintainers may close unclear, undiscussed, oversized, or insufficiently validated changes without
-detailed review. Unattended or bulk-generated submissions are not accepted.
+Open the PR when you consider it ready to merge. Please stay available to answer questions, make
+revisions, and test them. If you can't continue, a short note is enough. We may close out-of-scope
+or unverified changes without detailed review, or close a PR if requested revisions go unanswered.
+You're welcome to return when you can follow up.
 
 ## Licensing
 
-By submitting a change you affirm that you have the right to contribute it and that it is licensed
-under the project's [MIT license](LICENSE). Whether or not an agent wrote it, the code is yours:
-you are responsible for what it does.
+By submitting a change you affirm that you have the right to contribute it under the project's
+[MIT license](LICENSE). You're responsible for the code you submit, regardless of who or what wrote it.
