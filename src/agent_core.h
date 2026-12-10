@@ -129,6 +129,7 @@ void agent_session_add_boundary(struct agent_session *session);
  * ITEM_ORIGIN_COMPACTION for a summarization request, whose window is not the conversation's. */
 void agent_session_add_turn_usage(struct agent_session *session, const struct provider *provider,
                                   const struct stream_usage *usage, long elapsed_ms,
+                                  long first_token_offset_ms,
                                   const struct stream_response *response, enum item_origin origin);
 
 /* As agent_session_add_turn_usage, for one served attempt of a request. */

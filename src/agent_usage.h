@@ -16,6 +16,7 @@
 struct attempt {
     struct stream_usage usage;
     long elapsed_ms;
+    long first_token_offset_ms;
     /* Owned; a stream_response only borrows its strings. */
     char *response_id;
     char *served_model;
@@ -29,6 +30,8 @@ struct attempt_log {
     struct attempt attempts[ATTEMPT_LOG_MAX];
     size_t count;
     long attempt_started_ms;
+    long first_token_offset_ms;
+    unsigned char generating;
 };
 
 void attempt_log_init(struct attempt_log *log);
@@ -58,6 +61,7 @@ void agent_usage_add(struct stream_usage *sum, const struct stream_usage *extra)
 /* Build an owned usage record payload. Returns NULL when neither usage nor duration was
  * reported. The total uses reported cost when available; category costs are always estimates. */
 struct turn_usage *agent_turn_usage_new(const struct stream_usage *usage, long elapsed_ms,
-                                        const struct provider *provider, const char *model);
+                                        long first_token_offset_ms, const struct provider *provider,
+                                        const char *model);
 
 #endif /* HAX_AGENT_USAGE_H */

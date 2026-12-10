@@ -17,6 +17,9 @@ notes (see [docs/releasing.md](docs/releasing.md)).
   report fails.
 - `hax -p` accepts piped input alongside a prompt and adds it as context, as in
   `gh pr diff 123 | hax -p "any issues?"`.
+- The stats line now shows tokens per second, measured from the first token to the end of the
+  stream, excluding prefill. It appears alongside the existing stats: time elapsed, context
+  usage, and cost.
 
 ### Changed
 

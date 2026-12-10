@@ -83,11 +83,12 @@ Items without `origin` are ordinary typed or streamed content. `inherited: true`
 `/fork` copied from the source session: context this conversation reads but did not pay for.
 
 A `turn_usage` item carries `provider`, `model`, and a `usage` object: token counts (`input`,
-`output`, `cached`, `cache_write`, and `in_tokens` for uncached input), `elapsed_ms`, a cost
-breakdown ending in `cost_total` (`cost_estimated: true` when derived from catalog prices), and
-provenance such as `served_model`, `route`, and `response_id`. Unknown values are omitted. One
-`turn_usage` record is written per request the provider served: an attempt that died mid-stream
-and was retried gets its own record ahead of the terminal response's.
+`output`, `cached`, `cache_write`, and `in_tokens` for uncached input), `elapsed_ms`,
+`first_token_offset_ms`, a cost breakdown ending in `cost_total` (`cost_estimated: true` when
+derived from catalog prices), and provenance such as `served_model`, `route`, and `response_id`.
+Unknown values are omitted. One `turn_usage` record is written per request the provider served:
+an attempt that died mid-stream and was retried gets its own record ahead of the terminal
+response's.
 
 ## The one-shot `--json` stream
 

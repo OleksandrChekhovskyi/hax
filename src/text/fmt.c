@@ -64,6 +64,11 @@ void format_duration(char *out, size_t out_size, long duration_ms)
         snprintf(out, out_size, "%ldh %02ldm", seconds / 3600, seconds % 3600 / 60);
 }
 
+void format_tps(char *out, size_t out_size, float tps)
+{
+    snprintf(out, out_size, "%.1f t/s", tps);
+}
+
 void format_duration_steady(char *out, size_t out_size, long duration_ms)
 {
     long seconds = 0;

@@ -56,15 +56,15 @@ struct agent_stats {
     struct agent_stats_totals inherited;
 };
 
-#define AGENT_STATS_MAX_SEGMENTS 3
+#define AGENT_STATS_MAX_SEGMENTS 4
 #define AGENT_STATS_SEGMENT_LEN  64
 
-/* Format the user turn's duration, context use, and session spend in display order for the stats
- * line. Negative token/time values and nonpositive spend are omitted. Returns the number of
- * populated segments. */
+/* Format the user turn's duration, context use, tokens per second, and session spend in
+ * display order for the stats line. Negative token/time values and nonpositive spend are
+ * omitted. Returns the number of populated segments. */
 int agent_format_stats_segments(char segments[][AGENT_STATS_SEGMENT_LEN], long context_tokens,
-                                long context_limit, long elapsed_ms, double session_spend,
-                                int spend_estimated);
+                                long context_limit, long elapsed_ms, float tps,
+                                double session_spend, int spend_estimated);
 
 /* Derive the accounting of a session from its items: the live conversation from `from_item` on
  * and the retired items from `from_retired` on, so a run scoped to what it appended passes the
@@ -73,5 +73,9 @@ int agent_format_stats_segments(char segments[][AGENT_STATS_SEGMENT_LEN], long c
  * strings in `out` stay valid until the session's items change. */
 void agent_stats_collect(const struct agent_session *session, size_t from_item, size_t from_retired,
                          const struct provider *provider, struct agent_stats *out);
+
+/* Return tokens per second of the last user request after floor (so previous turn's tps
+ * values aren't accessible), or -1 when unavailable */
+float agent_last_request_tps(const struct agent_session *session, size_t floor);
 
 #endif /* HAX_AGENT_STATS_H */
