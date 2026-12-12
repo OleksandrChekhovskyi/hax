@@ -357,12 +357,18 @@ static void handle_failed(struct responses_events *events, json_t *root)
                         json_string_value(json_object_get(error, "code")), message);
 }
 
-/* A bare `error` event carries the failure at the top level rather than under `response`, and no
- * terminal response event follows it. */
+/* A bare `error` event carries the failure itself rather than under `response`, and no terminal
+ * response event follows it. OpenAI documents its fields at the top level; the Codex backend
+ * nests them in an `error` object. */
 static void handle_stream_error(struct responses_events *events, json_t *root)
 {
+    json_t *nested = json_object_get(root, "error");
     const char *detail = json_string_value(json_object_get(root, "message"));
+    if (!detail)
+        detail = json_string_value(json_object_get(nested, "message"));
     const char *code = json_string_value(json_object_get(root, "code"));
+    if (!code)
+        code = json_string_value(json_object_get(nested, "code"));
     const char *message = detail ? detail : code;
     emit_terminal_error(events, message ? message : "provider error", root, code, detail);
 }

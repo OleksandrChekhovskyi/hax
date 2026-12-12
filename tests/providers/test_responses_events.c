@@ -387,6 +387,22 @@ static void test_stream_error_event(void)
     fixture_free(&fixture);
 }
 
+static void test_stream_error_event_nested(void)
+{
+    struct event_fixture fixture;
+    fixture_init(&fixture);
+    responses_events_feed(&fixture.parser, "{\"type\":\"error\",\"sequence_number\":3,\"error\":{"
+                                           "\"message\":\"Our servers are currently overloaded.\","
+                                           "\"type\":\"service_unavailable_error\",\"param\":null,"
+                                           "\"code\":\"server_is_overloaded\"}}");
+    EXPECT(fixture.capture.count == 1);
+    EXPECT(fixture.capture.events[0].kind == EV_ERROR);
+    EXPECT_STR_EQ(fixture.capture.events[0].message, "Our servers are currently overloaded.");
+    EXPECT_STR_EQ(fixture.capture.events[0].detail, "Our servers are currently overloaded.");
+    EXPECT_STR_EQ(fixture.capture.events[0].code, "server_is_overloaded");
+    fixture_free(&fixture);
+}
+
 static void test_stream_error_falls_back_to_code(void)
 {
     struct event_fixture fixture;
@@ -821,6 +837,7 @@ int main(void)
     test_failed_reports_server_error();
     test_failed_without_message_uses_fallback();
     test_stream_error_event();
+    test_stream_error_event_nested();
     test_stream_error_falls_back_to_code();
     test_duplicate_completion_ignored();
     test_failure_after_completion_ignored();
