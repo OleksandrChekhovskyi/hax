@@ -677,6 +677,55 @@ static void test_def_extra_body_and_defaults(void)
     EXPECT(config_load(NULL) == 0);
 }
 
+/* The def's system message placement reaches the Responses body, and config overrides it. */
+static void test_system_message_follows_def(void)
+{
+    struct loopback server = {
+        .response = "HTTP/1.1 400 Bad Request\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno",
+        .n_requests = 2,
+    };
+    int port = loopback_start(&server);
+    EXPECT(port > 0);
+    if (port <= 0)
+        return;
+
+    char base_url[64];
+    snprintf(base_url, sizeof(base_url), "http://127.0.0.1:%d", port);
+    struct provider_def def = {
+        .id = "fs",
+        .api = "openai-responses",
+        .base_url = base_url,
+        .system_message = "developer",
+    };
+    struct item items[] = {{.kind = ITEM_USER_MESSAGE, .text = "hello"}};
+    struct context context = {
+        .system_prompt = "sys", .items = items, .n_items = 1, .image_input = 1};
+    struct error_log log = {0};
+
+    struct provider *provider = http_provider_new(&def);
+    EXPECT(provider != NULL);
+    if (provider) {
+        provider->stream(provider, &context, "m", log_error, &log, NULL, NULL);
+        provider->destroy(provider);
+    }
+
+    EXPECT(config_load("{\"providers\": {\"fs\": {\"system_message\": \"instructions\"}}}") == 0);
+    provider = http_provider_new(&def);
+    EXPECT(provider != NULL);
+    if (provider) {
+        provider->stream(provider, &context, "m", log_error, &log, NULL, NULL);
+        provider->destroy(provider);
+    }
+
+    loopback_stop(&server);
+    EXPECT(atomic_load(&server.served) == 2);
+    EXPECT(strstr(server.requests[0], "\"role\":\"developer\"") != NULL);
+    EXPECT(strstr(server.requests[0], "\"instructions\"") == NULL);
+    EXPECT(strstr(server.requests[1], "\"instructions\":\"sys\"") != NULL);
+    EXPECT(strstr(server.requests[1], "\"developer\"") == NULL);
+    EXPECT(config_load(NULL) == 0);
+}
+
 /* Def-declared headers ride every request with the conversation's id in the session placeholder
  * and as the prompt-cache key; without a conversation the process id stands in; config headers
  * replace same-named defaults. */
@@ -1235,6 +1284,7 @@ int main(void)
     test_auth_source_logged_out();
     test_def_extra_body_and_defaults();
     test_def_extra_headers_follow_conversation();
+    test_system_message_follows_def();
     test_interleaved_reasoning_replay();
     test_required_reasoning_replay();
     test_unmet_reasoning_requirement_warns();

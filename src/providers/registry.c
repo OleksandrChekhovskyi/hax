@@ -41,6 +41,7 @@ static const struct provider_def DEFS[] = {
          * rates; providers.codex.catalog_id renames or opts out of that identity. */
         .catalog_id = "openai",
         .send_cache_key = 1,
+        .system_message = "developer",
         /* The official client sends the catalog's per-model verbosity default, "low" for
          * effectively every served model; hax sends it flat rather than plumbing the flag. */
         .extra_body = "{\"text\": {\"verbosity\": \"low\"}}",
@@ -64,6 +65,7 @@ static const struct provider_def DEFS[] = {
         .api_key_env = "OPENAI_API_KEY",
         .catalog_id = "openai",
         .send_cache_key = 1,
+        .system_message = "developer",
     },
     {
         .id = "anthropic",
@@ -105,6 +107,7 @@ static const struct provider_def DEFS[] = {
         .api_key_env = "OPENCODE_API_KEY",
         .catalog_id = "opencode",
         .metadata_api = "openai",
+        .system_message = "developer",
         .extra_headers = OPENCODE_HEADERS,
     },
     {
@@ -114,6 +117,7 @@ static const struct provider_def DEFS[] = {
         .api_key_env = "OPENCODE_API_KEY",
         .catalog_id = "opencode-go",
         .metadata_api = "openai",
+        .system_message = "developer",
         .extra_headers = OPENCODE_HEADERS,
         .query_usage = opencode_go_query_usage,
     },

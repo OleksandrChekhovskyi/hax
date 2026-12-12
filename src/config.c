@@ -192,6 +192,10 @@ static const struct config_setting REGISTRY[] = {
      .choices = CONFIG_CHOICES_TRISTATE,
      .description = "Send a stable prompt_cache_key (prefix-cache hint); auto uses the provider "
                     "default"},
+    {.key = "providers.openai-compatible.system_message", .env_var = "HAX_OPENAI_SYSTEM_MESSAGE",
+     .description = "Responses system prompt placement: instructions (top-level field) or "
+                    "developer (leading input message, which OpenAI models can cache)",
+     .choices = "instructions|developer"},
     {.key = "providers.openai-compatible.request_cost", .env_var = "HAX_OPENAI_REQUEST_COST",
      .choices = CONFIG_CHOICES_TRISTATE,
      .description = "Request usage accounting (`usage: {include: true}`) for per-response cost; "
@@ -833,8 +837,9 @@ char *config_prompt_expand(const char *value, char **error)
 {
     if (error)
         *error = NULL;
+    /* Provider JSON requires valid UTF-8, and an environment variable can carry any bytes. */
     if (value[0] != '@')
-        return xstrdup(value);
+        return utf8_sanitize(value, strlen(value));
 
     const char *spec = value + 1;
     char *path;
@@ -868,7 +873,6 @@ char *config_prompt_expand(const char *value, char **error)
     }
     free(path);
 
-    /* Provider JSON requires NUL-free, valid UTF-8. */
     char *clean = utf8_sanitize(content, len);
     free(content);
     size_t n = strlen(clean);

@@ -316,6 +316,12 @@ static void parse_usage(json_t *root, struct stream_usage *usage)
     value = json_object_get(details, "cached_tokens");
     if (json_is_integer(value))
         usage->cached_tokens = (long)json_integer_value(value);
+
+    /* Writes are a subset of input_tokens, disjoint from cached reads. hax never requests the
+     * 12h lifetime, so the TTL breakdown is not mapped onto the 1-hour write count. */
+    value = json_object_get(details, "cache_write_tokens");
+    if (json_is_integer(value))
+        usage->cache_write_tokens = (long)json_integer_value(value);
 }
 
 /* `code` and `detail` are the native error code or incomplete reason and the server's text, or

@@ -4,7 +4,9 @@
 #include <jansson.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
+#include "diag.h"
 #include "item.h"
 #include "provider.h"
 #include "tool_schema.h"
@@ -136,14 +138,36 @@ static void apply_reasoning(json_t *body, const char *effort)
     json_object_set_new(body, "reasoning", reasoning);
 }
 
+enum responses_system_message responses_system_message_parse(const char *value,
+                                                             enum responses_system_message fallback)
+{
+    if (!value || !*value)
+        return fallback;
+    if (strcasecmp(value, "instructions") == 0)
+        return RESPONSES_SYSTEM_INSTRUCTIONS;
+    if (strcasecmp(value, "developer") == 0)
+        return RESPONSES_SYSTEM_DEVELOPER;
+
+    hax_warn("unknown system_message %s (expected 'instructions' or 'developer') — using default",
+             value);
+    return fallback;
+}
+
 json_t *responses_build_body(const struct context *context, const char *provider, const char *model,
                              const struct wire_body_opts *opts)
 {
+    const char *system_prompt = context->system_prompt ? context->system_prompt : "";
     json_t *input = responses_build_input_items(context->items, context->n_items, provider, model,
                                                 context->image_input);
-    json_t *body = json_pack("{s:s, s:b, s:b, s:s, s:o}", "model", model, "stream", 1, "store", 0,
-                             "instructions", context->system_prompt ? context->system_prompt : "",
-                             "input", input);
+    json_t *body = json_pack("{s:s, s:b, s:b}", "model", model, "stream", 1, "store", 0);
+    if (opts && opts->system_message == RESPONSES_SYSTEM_DEVELOPER) {
+        if (*system_prompt)
+            json_array_insert_new(input, 0,
+                                  build_message("developer", "input_text", system_prompt));
+    } else {
+        json_object_set_new(body, "instructions", json_string(system_prompt));
+    }
+    json_object_set_new(body, "input", input);
 
     if (context->n_tools > 0) {
         json_object_set_new(body, "tools", responses_build_tools(context->tools, context->n_tools));

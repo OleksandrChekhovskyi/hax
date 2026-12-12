@@ -344,6 +344,7 @@ Keys in the `providers.openai-compatible` block:
 | `reasoning_roundtrip` | `HAX_OPENAI_REASONING_ROUNDTRIP` | `auto` | Replay reasoning text: `auto`, `off`, or a field name. |
 | `reasoning_required` | `HAX_OPENAI_REASONING_REQUIRED` | `auto` | Send the reasoning field on every assistant message, even empty; `auto` follows the catalog per model. |
 | `send_cache_key` | `HAX_OPENAI_SEND_CACHE_KEY` | `auto` | Send a stable prompt-cache key. |
+| `system_message` | `HAX_OPENAI_SYSTEM_MESSAGE` | `instructions` | Where a Responses request carries the system prompt: `instructions` or `developer`. |
 | `request_cost` | `HAX_OPENAI_REQUEST_COST` | `auto` | Request provider-specific per-response cost data. |
 | `cache` | `HAX_OPENAI_CACHE` | `auto` | Send explicit prompt-cache breakpoints. |
 | `cache_ttl` | `HAX_OPENAI_CACHE_TTL` | `1h` | Cache TTL: `5m` or `1h`. |

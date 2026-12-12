@@ -38,6 +38,7 @@ static const struct provider_field PROVIDER_FIELDS[] = {
     {.leaf = "cache",               .classes = FIELD_CACHE_MARKERS},
     {.leaf = "cache_ttl",           .classes = FIELD_CACHE_MARKERS},
     {.leaf = "send_cache_key",      .classes = PROVIDER_FIELD_OPENAI},
+    {.leaf = "system_message",      .classes = PROVIDER_FIELD_OPENAI_RESPONSES},
     {.leaf = "request_cost",        .classes = PROVIDER_FIELD_OPENAI_CHAT},
     {.leaf = "reasoning_format",    .classes = PROVIDER_FIELD_OPENAI_CHAT},
     {.leaf = "reasoning_roundtrip", .classes = PROVIDER_FIELD_OPENAI_CHAT},

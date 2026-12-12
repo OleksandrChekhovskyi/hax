@@ -21,6 +21,7 @@
 #include "providers/openai_models.h"
 #include "providers/provider_config.h"
 #include "providers/registry.h"
+#include "providers/responses_body.h"
 #include "providers/stream_retry.h"
 #include "providers/wire.h"
 #include "text/placeholder.h"
@@ -74,6 +75,7 @@ struct http_provider {
     int catalog_wires;
     char *version; /* anthropic-version; sent on Messages requests */
     int send_cache_key;
+    enum responses_system_message system_message;
     int request_cost;
     enum chat_cache_mode cache_mode; /* chat only */
     char *cache_ttl;
@@ -460,6 +462,7 @@ static int http_provider_stream(struct provider *base, const struct context *con
         stream.cache = chat_plan_cache(&rates, provider->cache_mode, provider->cache_ttl);
         opts.cache_markers = stream.cache.send_breakpoints;
         opts.session_cache_key = provider->send_cache_key ? stream.session_id : NULL;
+        opts.system_message = provider->system_message;
         opts.reasoning_replay = resolve_model_reasoning_replay(provider, model);
         opts.reasoning_format = provider->reasoning_format;
         opts.request_cost = provider->request_cost;
@@ -1013,6 +1016,9 @@ struct provider *http_provider_new(const struct provider_def *def)
     provider->version = xstrdup(version && *version ? version : MESSAGES_DEFAULT_VERSION);
 
     provider->send_cache_key = config_scoped_bool_or(prefix, "send_cache_key", def->send_cache_key);
+    provider->system_message = responses_system_message_parse(
+        config_scoped_str(prefix, "system_message"),
+        responses_system_message_parse(def->system_message, RESPONSES_SYSTEM_INSTRUCTIONS));
     provider->request_cost = config_scoped_bool_or(prefix, "request_cost", def->request_cost);
     provider->cache_mode = resolve_cache_mode(prefix, def->cache);
     provider->cache_ttl = xstrdup(provider_cache_ttl(prefix));

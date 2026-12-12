@@ -41,6 +41,8 @@ struct provider_def {
     const char *metadata_api; /* /models dialect: "openai" (flat list) or "anthropic" (paged);
                                  NULL follows the default wire's family */
     int send_cache_key;       /* prompt_cache_key default (0/1) */
+    /* Responses system prompt placement: "instructions" or "developer"; NULL → instructions. */
+    const char *system_message;
     /* Chat cache-marker default: "auto" plans them from model rates, "on" always sends them,
      * NULL sends none. Messages always sends them; only a configured providers.<id>.cache=off
      * drops them. */

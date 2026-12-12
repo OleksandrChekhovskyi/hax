@@ -1424,6 +1424,10 @@ static void test_prompt_expand(void)
     EXPECT(err == NULL);
     free(text);
 
+    text = config_prompt_expand("bad \xff byte", &err);
+    EXPECT_STR_EQ(text, "bad \xef\xbf\xbd byte");
+    free(text);
+
     char *path = xasprintf("%s/prompt.md", t_tempdir());
     write_file(path, "from a file\n\n");
     char *value = xasprintf("@%s", path);

@@ -87,9 +87,9 @@ int config_scoped_int(const char *prefix, const char *leaf);
 
 /* Expand a non-NULL system_prompt/system_prompt_append value into malloc'd prompt text. A
  * leading '@' names a text file: `~` expands to $HOME and relative paths resolve against the
- * hax config directory. File contents are UTF-8 sanitized and trailing newlines are trimmed.
- * Other values are copied verbatim. Returns NULL when the file is unreadable or oversized,
- * storing an allocated message in `*error` when non-NULL. */
+ * hax config directory, and its trailing newlines are trimmed. The text is UTF-8 sanitized either
+ * way. Returns NULL when the file is unreadable or oversized, storing an allocated message in
+ * `*error` when non-NULL. */
 char *config_prompt_expand(const char *value, char **error);
 
 enum config_tier {

@@ -746,6 +746,7 @@ static void test_usage_default_unknown(void)
     EXPECT(fixture.capture.events[0].usage.input_tokens == -1);
     EXPECT(fixture.capture.events[0].usage.output_tokens == -1);
     EXPECT(fixture.capture.events[0].usage.cached_tokens == -1);
+    EXPECT(fixture.capture.events[0].usage.cache_write_tokens == -1);
     fixture_free(&fixture);
 }
 
@@ -755,11 +756,16 @@ static void test_completed_usage(void)
     fixture_init(&fixture);
     responses_events_feed(&fixture.parser, "{\"type\":\"response.completed\",\"response\":{"
                                            "\"usage\":{\"input_tokens\":2048,\"output_tokens\":128,"
-                                           "\"input_tokens_details\":{\"cached_tokens\":1024}}}}");
+                                           "\"input_tokens_details\":{\"cached_tokens\":1024,"
+                                           "\"cache_write_tokens\":512,"
+                                           "\"cache_write_tokens_details\":"
+                                           "{\"ttl_30m_tokens\":512,\"ttl_12h_tokens\":0}}}}}");
     EXPECT(fixture.capture.events[0].kind == EV_DONE);
     EXPECT(fixture.capture.events[0].usage.input_tokens == 2048);
     EXPECT(fixture.capture.events[0].usage.output_tokens == 128);
     EXPECT(fixture.capture.events[0].usage.cached_tokens == 1024);
+    EXPECT(fixture.capture.events[0].usage.cache_write_tokens == 512);
+    EXPECT(fixture.capture.events[0].usage.cache_write_1h_tokens == -1);
     fixture_free(&fixture);
 }
 

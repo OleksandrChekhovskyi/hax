@@ -286,13 +286,17 @@ Advanced fields depend on the protocol:
 | `api` | Advanced fields |
 | --- | --- |
 | `openai-completions` | `reasoning_format`, `reasoning_roundtrip`, `reasoning_required`, `send_cache_key`, `request_cost`, `cache`, `cache_ttl` |
-| `openai-responses` | `send_cache_key` |
+| `openai-responses` | `send_cache_key`, `system_message` |
 | `anthropic-messages` | `max_tokens`, `thinking_mode`, `thinking_budget`, `cache`, `cache_ttl`, `version` |
 
 Their values and defaults are listed under Provider settings in
 [configuration.md](./configuration.md#provider-settings). Leave them unset unless the endpoint
 documents a need; selecting a provider warns about block members hax does not recognize or that its
 `api` does not use.
+
+Set `system_message` to `developer` for a proxy in front of OpenAI models: it sends the system
+prompt in a form recent GPT models can cache, as `codex`, `openai`, and the OpenCode providers do.
+Leave it at `instructions` for other servers, some of which ignore the `developer` form.
 
 Reasoning replay needs no setup: hax returns a model's reasoning in the field the server streamed it
 in. Set `reasoning_roundtrip` to a field name only for a server that reads reasoning from a

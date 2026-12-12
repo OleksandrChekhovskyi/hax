@@ -195,6 +195,47 @@ static void test_body_session_cache_key(void)
     json_decref(body);
 }
 
+static void test_body_developer_system_message(void)
+{
+    struct item items[] = {{.kind = ITEM_USER_MESSAGE, .text = "hi"}};
+    struct context context = {
+        .system_prompt = "be brief", .items = items, .n_items = 1, .image_input = -1};
+    struct wire_body_opts opts = {.system_message = RESPONSES_SYSTEM_DEVELOPER};
+
+    json_t *body = responses_build_body(&context, "openai", "gpt-5", &opts);
+    EXPECT(json_object_get(body, "instructions") == NULL);
+    json_t *input = json_object_get(body, "input");
+    EXPECT(json_array_size(input) == 2);
+    json_t *first = json_array_get(input, 0);
+    EXPECT_STR_EQ(item_type(first), "message");
+    EXPECT_STR_EQ(json_string_value(json_object_get(first, "role")), "developer");
+    json_t *part = json_array_get(json_object_get(first, "content"), 0);
+    EXPECT_STR_EQ(item_type(part), "input_text");
+    EXPECT_STR_EQ(json_string_value(json_object_get(part, "text")), "be brief");
+    EXPECT_STR_EQ(json_string_value(json_object_get(json_array_get(input, 1), "role")), "user");
+    json_decref(body);
+
+    context.system_prompt = NULL;
+    body = responses_build_body(&context, "openai", "gpt-5", &opts);
+    EXPECT(json_object_get(body, "instructions") == NULL);
+    EXPECT(json_array_size(json_object_get(body, "input")) == 1);
+    json_decref(body);
+}
+
+static void test_system_message_parse(void)
+{
+    EXPECT(responses_system_message_parse("developer", RESPONSES_SYSTEM_INSTRUCTIONS) ==
+           RESPONSES_SYSTEM_DEVELOPER);
+    EXPECT(responses_system_message_parse("Instructions", RESPONSES_SYSTEM_DEVELOPER) ==
+           RESPONSES_SYSTEM_INSTRUCTIONS);
+    EXPECT(responses_system_message_parse(NULL, RESPONSES_SYSTEM_DEVELOPER) ==
+           RESPONSES_SYSTEM_DEVELOPER);
+    EXPECT(responses_system_message_parse("", RESPONSES_SYSTEM_INSTRUCTIONS) ==
+           RESPONSES_SYSTEM_INSTRUCTIONS);
+    EXPECT(responses_system_message_parse("system", RESPONSES_SYSTEM_DEVELOPER) ==
+           RESPONSES_SYSTEM_DEVELOPER);
+}
+
 int main(void)
 {
     test_input_item_shapes();
@@ -203,5 +244,7 @@ int main(void)
     test_body_shape();
     test_body_reasoning_variants();
     test_body_session_cache_key();
+    test_body_developer_system_message();
+    test_system_message_parse();
     T_REPORT();
 }

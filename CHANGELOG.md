@@ -34,6 +34,10 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 ### Fixed
 
+- On `codex`, `openai`, and the OpenCode providers, recent GPT models cache the system prompt
+  instead of reading it in full every turn, so turns cost less and use less of a subscription's
+  limits. A custom Responses provider in front of OpenAI can opt in with `system_message`.
+- Cost estimates for OpenAI models include the higher price of prompt-cache writes.
 - `/usage` on `opencode-go` says when the API key has no Go subscription, instead of a generic
   fetch failure.
 - Compaction recovers when a reply fills the context window, as on a local server with a small

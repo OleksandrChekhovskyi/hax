@@ -8,6 +8,17 @@
 
 /* Request-body construction for the OpenAI Responses dialect. */
 
+/* Where the system prompt travels. Every Responses server accepts top-level `instructions`, but
+ * OpenAI models from GPT-6.2 on never cache it; a leading developer message caches. */
+enum responses_system_message {
+    RESPONSES_SYSTEM_INSTRUCTIONS = 0, /* top-level `instructions` */
+    RESPONSES_SYSTEM_DEVELOPER,        /* developer message leading `input` */
+};
+
+/* NULL, empty, and unknown values return `fallback`; unknown values also warn. */
+enum responses_system_message
+responses_system_message_parse(const char *value, enum responses_system_message fallback);
+
 /* Translate transcript items into a newly allocated Responses API input array. Encrypted reasoning
  * is replayed only when its provider/model stamp matches the current request. Tool-result images
  * become input_image parts when `image_input` is nonzero, or text placeholders when it is zero. The
@@ -21,11 +32,12 @@ json_t *responses_build_tools(const struct tool_def *tools, size_t n_tools);
 
 struct wire_body_opts; /* wire.h */
 
-/* Assemble the protocol-level Responses request: model, stream, store, instructions, input, tools,
- * and the reasoning block. Reasoning is requested with encrypted content so the model can carry a
- * chain of thought across the tool calls of one turn, which the backend returns only for an
- * unstored response. `opts` may be NULL; it contributes the prompt_cache_key. Callers add their
- * own auth-, routing-, and vendor-specific fields, and must json_decref the result. */
+/* Assemble the protocol-level Responses request: model, stream, store, the system prompt, input,
+ * tools, and the reasoning block. Reasoning is requested with encrypted content so the model can
+ * carry a chain of thought across the tool calls of one turn, which the backend returns only for
+ * an unstored response. `opts` may be NULL, which omits the prompt_cache_key and sends the system
+ * prompt as `instructions`. Callers add their own auth-, routing-, and vendor-specific fields, and
+ * must json_decref the result. */
 json_t *responses_build_body(const struct context *context, const char *provider, const char *model,
                              const struct wire_body_opts *opts);
 

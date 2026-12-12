@@ -9,6 +9,7 @@
 #include "providers/anthropic_events.h"
 #include "providers/chat_body.h"
 #include "providers/chat_events.h"
+#include "providers/responses_body.h"
 #include "providers/responses_events.h"
 
 /* A wire dialect: the request path a protocol serves under a provider's base URL, the request
@@ -37,6 +38,8 @@ struct wire_body_opts {
     const char *cache_ttl;
     /* chat + responses: prompt_cache_key; NULL omits it */
     const char *session_cache_key;
+    /* responses */
+    enum responses_system_message system_message;
     /* chat */
     struct chat_reasoning_replay reasoning_replay;
     enum chat_reasoning_format reasoning_format;
