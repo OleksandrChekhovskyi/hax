@@ -51,7 +51,7 @@ static void add_window_usage(struct agent_session *session, long input_tokens)
         .cache_write_1h_tokens = -1,
         .cost = -1,
     };
-    agent_session_add_turn_usage(session, NULL, &usage, 1000, NULL, ITEM_ORIGIN_NONE);
+    agent_session_add_turn_usage(session, NULL, &usage, 1000, 200, NULL, ITEM_ORIGIN_NONE);
 }
 
 static void test_due(void)

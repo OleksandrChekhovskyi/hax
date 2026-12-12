@@ -615,10 +615,11 @@ static void fill_provenance(struct turn_provenance *provenance, struct agent_ses
 
 void agent_session_add_turn_usage(struct agent_session *session, const struct provider *provider,
                                   const struct stream_usage *usage, long elapsed_ms,
+                                  long first_token_offset_ms,
                                   const struct stream_response *response, enum item_origin origin)
 {
     struct turn_usage *turn_usage =
-        agent_turn_usage_new(usage, elapsed_ms, provider, session->model);
+        agent_turn_usage_new(usage, elapsed_ms, first_token_offset_ms, provider, session->model);
     if (!turn_usage)
         return;
     fill_provenance(&turn_usage->provenance, session, provider, response);
@@ -661,8 +662,8 @@ void agent_session_add_attempt_usage(struct agent_session *session, const struct
         .model = attempt->served_model,
         .route = attempt->route,
     };
-    agent_session_add_turn_usage(session, provider, &attempt->usage, attempt->elapsed_ms, &response,
-                                 origin);
+    agent_session_add_turn_usage(session, provider, &attempt->usage, attempt->elapsed_ms,
+                                 attempt->first_token_offset_ms, &response, origin);
 }
 
 void agent_flush_logs(struct transcript_log *tlog, struct session_log *slog,

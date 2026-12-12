@@ -109,7 +109,8 @@ static void test_attempt_log_folds_overflow_into_last(void)
 static void test_turn_usage_with_reported_cost(void)
 {
     struct stream_usage reported = usage(1000, 50, 200, 0.01);
-    struct turn_usage *turn_usage = agent_turn_usage_new(&reported, 1500, &CATALOG_PROVIDER, "m");
+    struct turn_usage *turn_usage =
+        agent_turn_usage_new(&reported, 1500, 200, &CATALOG_PROVIDER, "m");
     EXPECT(turn_usage != NULL);
     if (!turn_usage)
         return;
@@ -120,6 +121,7 @@ static void test_turn_usage_with_reported_cost(void)
     EXPECT(turn_usage->cost_cache_read == 200 * 2.0 / 1e6);
     EXPECT(turn_usage->cost_output == 50 * 8.0 / 1e6);
     EXPECT(turn_usage->elapsed_ms == 1500);
+    EXPECT(turn_usage->first_token_offset_ms == 200);
     free(turn_usage);
 }
 
@@ -128,22 +130,23 @@ static void test_turn_usage_with_duration_only(void)
     struct stream_usage empty = {-1, -1, -1, -1, -1, -1};
     EXPECT(!agent_usage_is_reported(&empty));
 
-    struct turn_usage *turn_usage = agent_turn_usage_new(&empty, 1500, &CATALOG_PROVIDER, "m");
+    struct turn_usage *turn_usage = agent_turn_usage_new(&empty, 1500, 200, &CATALOG_PROVIDER, "m");
     EXPECT(turn_usage != NULL);
     if (turn_usage) {
         EXPECT(turn_usage->elapsed_ms == 1500);
+        EXPECT(turn_usage->first_token_offset_ms == 200);
         EXPECT(turn_usage->cost_total < 0);
         EXPECT(!turn_usage->cost_estimated);
         EXPECT(turn_usage->cost_input < 0 && turn_usage->cost_output < 0);
         free(turn_usage);
     }
-    EXPECT(agent_turn_usage_new(&empty, -1, &CATALOG_PROVIDER, "m") == NULL);
+    EXPECT(agent_turn_usage_new(&empty, -1, -1, &CATALOG_PROVIDER, "m") == NULL);
 }
 
 static void test_turn_usage_with_cost_but_no_tokens(void)
 {
     struct stream_usage reported = {-1, -1, -1, -1, -1, 0.02};
-    struct turn_usage *turn_usage = agent_turn_usage_new(&reported, -1, &CATALOG_PROVIDER, "m");
+    struct turn_usage *turn_usage = agent_turn_usage_new(&reported, -1, -1, &CATALOG_PROVIDER, "m");
     EXPECT(turn_usage != NULL);
     if (!turn_usage)
         return;
@@ -157,7 +160,8 @@ static void test_turn_usage_with_cost_but_no_tokens(void)
 static void test_turn_usage_with_estimated_cost(void)
 {
     struct stream_usage unreported = usage(1000000, 1000000, 500000, -1);
-    struct turn_usage *turn_usage = agent_turn_usage_new(&unreported, -1, &CATALOG_PROVIDER, "m");
+    struct turn_usage *turn_usage =
+        agent_turn_usage_new(&unreported, -1, -1, &CATALOG_PROVIDER, "m");
     EXPECT(turn_usage != NULL);
     if (!turn_usage)
         return;
@@ -174,7 +178,7 @@ static void test_turn_usage_with_estimated_cost(void)
 static void test_turn_usage_without_rates(void)
 {
     struct stream_usage unreported = usage(1000000, 1000000, 500000, -1);
-    struct turn_usage *turn_usage = agent_turn_usage_new(&unreported, 2000, NULL, NULL);
+    struct turn_usage *turn_usage = agent_turn_usage_new(&unreported, 2000, 100, NULL, NULL);
     EXPECT(turn_usage != NULL);
     if (!turn_usage)
         return;

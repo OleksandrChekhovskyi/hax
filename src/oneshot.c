@@ -348,9 +348,10 @@ static void print_stats_line(const struct oneshot_state *state, double spend, in
                              int tty)
 {
     char segments[AGENT_STATS_MAX_SEGMENTS][AGENT_STATS_SEGMENT_LEN];
+    float tps = agent_last_request_tps(&state->session, state->run_from_item);
     int segment_count = agent_format_stats_segments(
         segments, state->context_tokens, model_meta_context(state->provider, state->session.model),
-        monotonic_ms() - state->started_ms, spend, spend_approx);
+        monotonic_ms() - state->started_ms, tps, spend, spend_approx);
 
     fputs(tty ? ANSI_DIM : "", stderr);
     for (int i = 0; i < segment_count; i++)

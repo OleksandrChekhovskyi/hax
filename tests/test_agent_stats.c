@@ -246,30 +246,124 @@ static void test_format_stats_segments(void)
 {
     char segments[AGENT_STATS_MAX_SEGMENTS][AGENT_STATS_SEGMENT_LEN];
 
-    int count = agent_format_stats_segments(segments, 9113, 262144, 42000, 0.042, 0);
-    EXPECT(count == 3);
+    int count = agent_format_stats_segments(segments, 9113, 262144, 42000, 41.2, 0.042, 0);
+    EXPECT(count == 4);
     EXPECT_STR_EQ(segments[0], "42s");
-    EXPECT_STR_EQ(segments[1], "9.1k / 262k (3%)");
-    EXPECT_STR_EQ(segments[2], "$0.042");
+    EXPECT_STR_EQ(segments[1], "41.2 t/s");
+    EXPECT_STR_EQ(segments[2], "9.1k / 262k (3%)");
+    EXPECT_STR_EQ(segments[3], "$0.042");
 
-    count = agent_format_stats_segments(segments, 9113, 0, 42000, 0.042, 0);
-    EXPECT(count == 3);
-    EXPECT_STR_EQ(segments[1], "context 9.1k");
+    count = agent_format_stats_segments(segments, 9113, 0, 42000, 41.2, 0.042, 0);
+    EXPECT(count == 4);
+    EXPECT_STR_EQ(segments[2], "context 9.1k");
 
-    count = agent_format_stats_segments(segments, -1, 0, -1, 0.042, 1);
+    count = agent_format_stats_segments(segments, -1, 0, -1, -1, 0.042, 1);
     EXPECT(count == 1);
     EXPECT_STR_EQ(segments[0], "~$0.042");
 
-    count = agent_format_stats_segments(segments, -1, 0, 42000, 0, 0);
+    count = agent_format_stats_segments(segments, -1, 0, 42000, -1, 0, 0);
     EXPECT(count == 1);
     EXPECT_STR_EQ(segments[0], "42s");
 
-    EXPECT(agent_format_stats_segments(segments, -1, 0, -1, 0, 0) == 0);
+    count = agent_format_stats_segments(segments, -1, 0, -1, 41.2, 0, 0);
+    EXPECT(count == 1);
+    EXPECT_STR_EQ(segments[0], "41.2 t/s");
+
+    EXPECT(agent_format_stats_segments(segments, -1, 0, -1, -1, 0, 0) == 0);
+}
+
+static void test_first_token_offset(void)
+{
+    struct agent_session session = {0};
+    size_t floor = session.n_items;
+
+    float tps = agent_last_request_tps(&session, floor);
+    EXPECT(tps == -1.0F);
+
+    struct item *first_item = calloc(1, sizeof(struct item));
+    first_item->kind = ITEM_TURN_USAGE;
+    first_item->usage = calloc(1, sizeof(struct turn_usage));
+    first_item->usage->first_token_offset_ms = 200;
+    first_item->usage->elapsed_ms = 1200;
+    first_item->usage->usage.output_tokens = 41;
+    agent_session_append(&session, *first_item);
+    tps = agent_last_request_tps(&session, floor);
+    EXPECT(tps == 41.0);
+
+    struct item *second_item = calloc(1, sizeof(struct item));
+    second_item->kind = ITEM_TURN_USAGE;
+    second_item->usage = calloc(1, sizeof(struct turn_usage));
+    second_item->usage->first_token_offset_ms = 300;
+    second_item->usage->elapsed_ms = 2800;
+    second_item->usage->usage.output_tokens = 100;
+    agent_session_append(&session, *second_item);
+    tps = agent_last_request_tps(&session, floor);
+    EXPECT(tps == 40.0);
+
+    struct item *third_item = calloc(1, sizeof(struct item));
+    third_item->kind = ITEM_TURN_USAGE;
+    third_item->usage = calloc(1, sizeof(struct turn_usage));
+    third_item->usage->first_token_offset_ms = -1;
+    third_item->usage->elapsed_ms = 2800;
+    third_item->usage->usage.output_tokens = 100;
+    agent_session_append(&session, *third_item);
+    tps = agent_last_request_tps(&session, floor);
+    EXPECT(tps == -1);
+
+    struct item *fourth_item = calloc(1, sizeof(struct item));
+    fourth_item->kind = ITEM_TURN_USAGE;
+    fourth_item->origin = ITEM_ORIGIN_COMPACTION;
+    fourth_item->usage = calloc(1, sizeof(struct turn_usage));
+    fourth_item->usage->first_token_offset_ms = 300;
+    fourth_item->usage->elapsed_ms = 2800;
+    fourth_item->usage->usage.output_tokens = 100;
+    agent_session_append(&session, *fourth_item);
+    tps = agent_last_request_tps(&session, floor);
+    EXPECT(tps == -1);
+
+    free(first_item);
+    free(second_item);
+    free(third_item);
+    free(fourth_item);
+
+    agent_session_free(&session);
+}
+
+static void test_tps_scoped_to_turn(void)
+{
+    struct agent_session session = {0};
+
+    struct turn_usage *earlier = xcalloc(1, sizeof(struct turn_usage));
+    earlier->usage = tokens(100, 41, -1);
+    earlier->elapsed_ms = 1200;
+    earlier->first_token_offset_ms = 200;
+    agent_session_append(&session, (struct item){.kind = ITEM_TURN_USAGE, .usage = earlier});
+    float tps = agent_last_request_tps(&session, 0);
+    EXPECT(tps == 41.0);
+
+    size_t floor = session.n_items;
+    agent_session_add_user(&session, "hi");
+    agent_session_append(&session,
+                         (struct item){.kind = ITEM_ASSISTANT_MESSAGE, .text = xstrdup("partial")});
+    tps = agent_last_request_tps(&session, floor);
+    EXPECT(tps == -1.0F);
+
+    struct turn_usage *current = xcalloc(1, sizeof(struct turn_usage));
+    current->usage = tokens(200, 100, -1);
+    current->elapsed_ms = 2800;
+    current->first_token_offset_ms = 300;
+    agent_session_append(&session, (struct item){.kind = ITEM_TURN_USAGE, .usage = current});
+    tps = agent_last_request_tps(&session, floor);
+    EXPECT(tps == 40.0);
+
+    agent_session_free(&session);
 }
 
 int main(void)
 {
     test_format_stats_segments();
+    test_first_token_offset();
+    test_tps_scoped_to_turn();
     test_counts_user_turns_tools_and_requests();
     test_retired_items_stay_on_the_bill();
     test_models_are_split_by_record_identity();

@@ -113,6 +113,7 @@ static json_t *turn_usage_to_json(const struct turn_usage *usage)
     json_set_nonnegative_integer(object, "cache_write_1h", usage->usage.cache_write_1h_tokens);
     json_set_nonnegative_real(object, "cost", usage->usage.cost);
     json_set_nonnegative_integer(object, "elapsed_ms", usage->elapsed_ms);
+    json_set_nonnegative_integer(object, "first_token_offset_ms", usage->first_token_offset_ms);
     json_set_nonnegative_integer(object, "in_tokens", usage->uncached_input_tokens);
     json_set_nonnegative_real(object, "cost_in", usage->cost_input);
     json_set_nonnegative_real(object, "cost_cache_read", usage->cost_cache_read);
@@ -160,6 +161,7 @@ static struct turn_usage *turn_usage_from_json(const json_t *object)
     usage->usage.cache_write_1h_tokens = json_get_integer_or_negative(object, "cache_write_1h");
     usage->usage.cost = json_get_real_or_negative(object, "cost");
     usage->elapsed_ms = json_get_integer_or_negative(object, "elapsed_ms");
+    usage->first_token_offset_ms = json_get_integer_or_negative(object, "first_token_offset_ms");
     usage->uncached_input_tokens = json_get_integer_or_negative(object, "in_tokens");
     if (usage->uncached_input_tokens < 0) {
         /* These legacy records predate surcharge pricing, so plain subtraction is correct. */
