@@ -40,7 +40,7 @@ like this.
 ## Install
 
 hax runs on Linux, macOS, FreeBSD, and OpenBSD; on Windows, use it under
-[WSL](https://learn.microsoft.com/en-us/windows/wsl/). The BSDs build from source only.
+[WSL](https://learn.microsoft.com/en-us/windows/wsl/). OpenBSD builds from source only.
 
 With [Homebrew](https://brew.sh) (macOS or Linux):
 
@@ -49,6 +49,12 @@ brew install oleksandrchekhovskyi/hax/hax
 ```
 
 On Arch Linux, hax is in the [AUR](https://aur.archlinux.org/packages/hax) as `hax`.
+
+On FreeBSD:
+
+```sh
+pkg install misc/hax
+```
 
 Alternatively, prebuilt binaries for Linux (x86_64 and aarch64) and macOS (Apple Silicon) are
 available from the [latest release](https://github.com/OleksandrChekhovskyi/hax/releases/latest):
