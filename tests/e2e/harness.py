@@ -19,9 +19,12 @@ find them.
 from __future__ import annotations
 
 import atexit
+import contextlib
 import difflib
 import errno
 import fcntl
+import http.server
+import json
 import os
 import re
 import shlex
@@ -33,6 +36,7 @@ import sys
 import tempfile
 import termios
 import textwrap
+import threading
 import time
 import traceback
 from collections.abc import Callable
@@ -165,6 +169,61 @@ def spawned_result(proc: subprocess.Popen[str], stdout: str, stderr: str, workdi
     """Package a finished spawn_hax() run so expect() can dump it on failure."""
     completed = subprocess.CompletedProcess(proc.args, proc.returncode, stdout, stderr)
     return Result(completed, workdir)
+
+
+class ModelListing:
+    """An Anthropic-style model listing on a free loopback port, serving `model` once `release` is
+    set: a remote API that hax probes for the selected model's metadata after startup. Message
+    requests are counted and refused with a 400, which ends a run without retries, since a
+    scenario's sends need not get further. Use as a context manager, which serves until exit."""
+
+    def __init__(self, model: dict[str, Any]) -> None:
+        self.release = threading.Event()
+        self.listings_served = 0
+        self.messages_requests = 0
+        listing = self
+        body = json.dumps({"data": [model], "has_more": False}).encode()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                if not self.path.startswith("/v1/models"):
+                    self.send_error(404)
+                    return
+                listing.release.wait(timeout=30)
+                # A client that stopped waiting may be gone by the time the listing is released.
+                with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                listing.listings_served += 1
+
+            def do_POST(self) -> None:
+                listing.messages_requests += 1
+                self.send_error(400)
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.env = {
+            "HAX_PROVIDER": "anthropic-compatible",
+            "HAX_ANTHROPIC_BASE_URL": f"http://127.0.0.1:{self.server.server_address[1]}/v1",
+            "HAX_MODEL": model["id"],
+        }
+
+    def __enter__(self) -> ModelListing:
+        # A short poll interval keeps shutdown() from adding half a second to every scenario.
+        threading.Thread(
+            target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        ).start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.release.set()
+        self.server.shutdown()
 
 
 # Meson captures scenario output, so color reaches only a scenario run directly in a terminal.

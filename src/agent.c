@@ -1266,7 +1266,8 @@ int agent_run(struct provider **provider_io, const struct hax_opts *options)
         /* A background metadata probe may refine effort before the first request; announce the
          * value that will actually be sent. */
         char *previous_effort = NULL;
-        if (agent_session_resync_effort(&session, current_provider, &previous_effort)) {
+        if (agent_session_resync_effort(&session, current_provider, state.session_log,
+                                        &previous_effort)) {
             disp_block_separator(&render.disp);
             ui_note("effort %s → %s · %s", previous_effort ? previous_effort : "(unset)",
                     session.effort ? session.effort : "(unset)",
@@ -1274,10 +1275,6 @@ int agent_run(struct provider **provider_io, const struct hax_opts *options)
             disp_sync_external_line(&render.disp);
         }
         free(previous_effort);
-        /* Stage the final pre-request selection; an already-written header is unaffected. */
-        session_log_set_meta(state.session_log, agent_provider_log_name(current_provider),
-                             session.model, session.model_label, session.effort,
-                             config_str("preset"));
         /* Persist the prompt before entering a provider call that may hang or be interrupted. */
         agent_flush_logs(transcript, state.session_log, session.items, session.n_items);
 

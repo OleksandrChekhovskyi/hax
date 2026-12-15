@@ -529,7 +529,7 @@ static void test_refresh_retries_after_failed_probe(void)
         nanosleep(&poll_interval, NULL);
     }
     EXPECT(probe_calls == 2);
-    model_meta_wait(&p);
+    model_meta_wait(&p, NULL, NULL);
     model_meta_release(&p);
 }
 
@@ -547,7 +547,7 @@ static void test_store_during_probe_keeps_costs_unknown(void)
     EXPECT(model_meta_rates(&p, "m", &rates) == 0);
     EXPECT(rates.cost_input < 0 && rates.cost_output < 0);
 
-    model_meta_wait(&p);
+    model_meta_wait(&p, NULL, NULL);
     model_meta_release(&p);
 }
 
@@ -562,13 +562,13 @@ static void test_incomplete_report_still_probes(void)
 
     store_report(&p, "qwen3", 0, PROVIDER_CAP_NO);
     model_meta_refresh(&p, "qwen3");
-    model_meta_wait(&p);
+    model_meta_wait(&p, NULL, NULL);
     EXPECT(probe_calls == 1);
     EXPECT(model_meta_image_input(&p, "qwen3") == 0);
 
     store_report(&p, "qwen3", 32768, PROVIDER_CAP_NO);
     model_meta_refresh(&p, "qwen3");
-    model_meta_wait(&p);
+    model_meta_wait(&p, NULL, NULL);
     EXPECT(probe_calls == 1);
     model_meta_release(&p);
 }
@@ -622,7 +622,7 @@ static void test_listed_ids(void)
     EXPECT(listing_port > 0);
     p.probe_model = listing_probe;
     model_meta_refresh(&p, "n");
-    model_meta_wait(&p);
+    model_meta_wait(&p, NULL, NULL);
     ids = model_meta_listed_ids(&p);
     EXPECT(string_array_count((const char *const *)ids) == 3);
     if (string_array_count((const char *const *)ids) == 3)
@@ -689,7 +689,7 @@ static void test_ids_only_probe_is_not_waited_for(void)
 
     model_meta_refresh(&p, "m");
     long started_ms = monotonic_ms();
-    model_meta_wait(&p);
+    model_meta_wait(&p, NULL, NULL);
     model_meta_wait_ms(&p, MODEL_META_WAIT_MS, NULL, NULL);
     EXPECT(monotonic_ms() - started_ms < 1000);
 
@@ -760,12 +760,43 @@ static void test_probe_keeps_newer_stored_listing(void)
     const char *const picked[] = {"m", "new", NULL};
     model_meta_store_ids(&p, picked);
     loopback_release(&server);
-    model_meta_wait(&p);
+    model_meta_wait(&p, NULL, NULL);
 
     char **ids = model_meta_listed_ids(&p);
     EXPECT(string_array_count((const char *const *)ids) == 2);
     string_array_free(ids);
     EXPECT(model_meta_context(&p, "m") == 1); /* the probe's metadata still lands */
+    model_meta_release(&p);
+    loopback_stop(&server);
+}
+
+static int ticks_until_abandon;
+
+static int abandon_after_ticks(void *user)
+{
+    (void)user;
+    return --ticks_until_abandon <= 0;
+}
+
+/* A tick abandons the wait on a probe still in flight, which lands later all the same. */
+static void test_wait_abandons_on_tick(void)
+{
+    struct provider p = make_provider("test", list_no_efforts);
+    p.probe_model = listing_probe;
+    struct loopback server = {.hold = 1};
+    loopback_reply_ok(&server, 0, "{\"data\":[{\"id\":\"m\"}]}");
+    listing_port = loopback_start(&server);
+    EXPECT(listing_port > 0);
+    model_meta_refresh(&p, "m");
+
+    ticks_until_abandon = 3;
+    model_meta_wait(&p, abandon_after_ticks, NULL);
+    EXPECT(ticks_until_abandon == 0);
+    EXPECT(model_meta_context(&p, "m") == 0);
+
+    loopback_release(&server);
+    model_meta_wait(&p, NULL, NULL);
+    EXPECT(model_meta_context(&p, "m") == 1);
     model_meta_release(&p);
     loopback_stop(&server);
 }
@@ -825,6 +856,7 @@ int main(void)
     test_ids_only_probe_is_not_waited_for();
     test_same_model_refresh_keeps_ids_only_probe();
     test_probe_keeps_newer_stored_listing();
+    test_wait_abandons_on_tick();
     test_release_is_honored_by_every_provider();
     T_REPORT();
 }

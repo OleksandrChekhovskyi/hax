@@ -435,10 +435,7 @@ void compact_run(const struct compact_params *params, struct compact_result *res
     }
 
     /* A resumed session may compact before its first ordinary turn, so resolve effort here too. */
-    if (agent_session_resync_effort(params->session, params->provider, NULL))
-        session_log_set_meta(params->session_log, agent_provider_log_name(params->provider),
-                             params->session->model, params->session->model_label,
-                             params->session->effort, config_str("preset"));
+    agent_session_resync_effort(params->session, params->provider, params->session_log, NULL);
 
     struct agent_stream stream;
     agent_stream_init(&stream);

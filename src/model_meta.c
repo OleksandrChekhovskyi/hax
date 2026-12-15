@@ -255,11 +255,17 @@ static int metadata_probe_running(const struct provider *provider)
     return provider && provider->meta && provider->meta->probe_job && provider->meta->probe_model;
 }
 
-void model_meta_wait(struct provider *provider)
+void model_meta_wait(struct provider *provider, http_tick_cb tick, void *tick_user)
 {
-    model_meta_wait_catalog(provider, MODEL_META_WAIT_MS, NULL, NULL);
-    if (metadata_probe_running(provider))
-        join_probe(provider);
+    model_meta_wait_catalog(provider, MODEL_META_WAIT_MS, tick, tick_user);
+    while (metadata_probe_running(provider)) {
+        if (!tick || bg_job_wait_ms(provider->meta->probe_job, 20)) {
+            join_probe(provider);
+            return;
+        }
+        if (tick(tick_user))
+            return;
+    }
 }
 
 void model_meta_wait_ms(struct provider *provider, long timeout_ms, http_tick_cb tick,

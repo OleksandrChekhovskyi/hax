@@ -102,7 +102,7 @@ void session_command(struct agent_state *state)
         print_session_row(&rows, "preset", preset);
 
     /* Report the effort the next request will carry after metadata resolution. */
-    agent_session_resync_effort(state->session, state->provider, NULL);
+    agent_session_resync_effort(state->session, state->provider, state->session_log, NULL);
     const char *provider_name =
         (state->provider && state->provider->name) ? state->provider->name : "?";
     const char *model = (state->session && state->session->model && *state->session->model)

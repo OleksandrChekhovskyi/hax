@@ -1,14 +1,25 @@
 #!/usr/bin/env python3
 """One-shot mode (-p): stdout and stderr, the exit status, and resuming an interrupted run."""
 
+from __future__ import annotations
+
 import json
 import signal
 import time
+from pathlib import Path
+from typing import Any, NamedTuple
 
 import harness
 
 # The mock provider defaults to an unrecorded session; a session id and resuming need the file.
 RECORD = {"HAX_NO_SESSION": "0"}
+
+# A listed model that supports only these efforts, narrowing what hax resolves at startup.
+NARROWING_MODEL = {
+    "id": "m",
+    "type": "model",
+    "capabilities": {"effort": {"low": {"supported": True}, "high": {"supported": True}}},
+}
 
 
 def test_text_and_banner() -> None:
@@ -32,6 +43,104 @@ def test_text_and_banner() -> None:
     harness.expect(
         bool(separator and session_id.strip()), "start banner names the session id", result
     )
+
+
+def test_banner_precedes_model_metadata() -> None:
+    """The start banner reaches stderr while the model's metadata is still being fetched, with the
+    effort known at startup. Metadata that narrows it is announced before the request, and --json
+    holds its session record until then, so the record names the effort actually sent."""
+    home, workdir = harness.make_home()
+    with harness.ModelListing(NARROWING_MODEL) as listing:
+        env = {**listing.env, "HAX_EFFORT": "xhigh"}
+        proc = harness.spawn_hax(["-p", "go"], "", home, workdir, extra_env=env)
+        assert proc.stderr is not None
+        banner = proc.stderr.readline()
+        listings_before_banner = listing.listings_served
+        sessions_before_metadata = list(home.rglob("*.jsonl"))
+        listing.release.set()
+        out, err = proc.communicate(timeout=20)
+        result = harness.spawned_result(proc, out, banner + err, workdir)
+        harness.expect(listings_before_banner == 0, "the banner precedes the model listing", result)
+        harness.expect(
+            not sessions_before_metadata, "the session file waits for the first request", result
+        )
+        harness.expect(
+            " · m · xhigh · session " in banner, "the banner names startup effort", result
+        )
+        harness.expect(
+            "hax: effort xhigh → high\n" in err, "the narrowed effort is announced", result
+        )
+        harness.expect(listing.messages_requests == 1, "the request follows the metadata", result)
+
+        proc = harness.spawn_hax(["-p", "--json", "go"], "", home, workdir, extra_env=env)
+        out, err = proc.communicate(timeout=20)
+    result = harness.spawned_result(proc, out, err, workdir)
+    session = json.loads(out.splitlines()[0])
+    harness.expect(
+        session.get("effort") == "high", "the session record names the sent effort", result
+    )
+
+
+class _SignalledRun(NamedTuple):
+    result: harness.Result
+    home: Path
+    messages_requests: int
+    exit_s: float  # from the signal to the run's exit
+
+
+def _signal_after_banner(
+    signum: int,
+    model: dict[str, Any],
+    extra_env: dict[str, str] | None = None,
+    hold_until_exit: bool = False,
+) -> _SignalledRun:
+    """Run `hax -p go` against a held listing of `model` and send `signum` once the banner
+    appears, while the run waits for the model's metadata. The listing is released right after
+    the signal, or only once the run exits with `hold_until_exit`."""
+    home, workdir = harness.make_home()
+    with harness.ModelListing(model) as listing:
+        env = {**listing.env, **(extra_env or {})}
+        proc = harness.spawn_hax(["-p", "go"], "", home, workdir, extra_env=env)
+        assert proc.stderr is not None
+        banner = proc.stderr.readline()
+        signalled = time.monotonic()
+        proc.send_signal(signum)
+        if not hold_until_exit:
+            listing.release.set()
+        out, err = proc.communicate(timeout=10)
+        exit_s = time.monotonic() - signalled
+        result = harness.spawned_result(proc, out, banner + err, workdir)
+        return _SignalledRun(result, home, listing.messages_requests, exit_s)
+
+
+def test_startup_pause_records_prompt() -> None:
+    """SIGUSR1 during the model metadata wait lets the metadata settle, then stops the run before
+    its first request, with the prompt and the settled effort recorded so a promptless --resume
+    sends the prompt as the uninterrupted run would have."""
+    run = _signal_after_banner(signal.SIGUSR1, NARROWING_MODEL, {"HAX_EFFORT": "xhigh"})
+    result, messages_requests, home = run.result, run.messages_requests, run.home
+    harness.expect(result.returncode == 1, "a pause exits 1", result)
+    harness.expect("hax: paused" in result.stderr, "the pause is reported", result)
+    harness.expect(messages_requests == 0, "no request reaches the provider", result)
+    harness.expect("resume with: hax --resume=" in result.stderr, "the run is resumable", result)
+    sessions = list(home.rglob("*.jsonl"))
+    session = sessions[0].read_text() if len(sessions) == 1 else ""
+    harness.expect('"text":"go"' in session, "the session records the prompt", result)
+    harness.expect('"effort":"high"' in session, "the session records the settled effort", result)
+    harness.expect('"xhigh"' not in session, "the startup effort is not recorded", result)
+
+
+def test_startup_interrupt_discards_prompt() -> None:
+    """SIGINT during the model metadata wait ends the wait and the run gracefully, keeping
+    nothing of the unsent prompt."""
+    run = _signal_after_banner(signal.SIGINT, {"id": "m", "type": "model"}, hold_until_exit=True)
+    result = run.result
+    harness.expect(result.returncode == 130, "an interrupt exits 130", result)
+    harness.expect("hax: interrupted" in result.stderr, "the interrupt is reported", result)
+    # Inside the probe's own 5-second timeout, which would end an uninterruptible wait.
+    harness.expect(run.exit_s < 3.5, "the interrupt ends the metadata wait", result)
+    harness.expect(run.messages_requests == 0, "no request reaches the provider", result)
+    harness.expect(not list(run.home.rglob("*.jsonl")), "no session file is left", result)
 
 
 def test_tool_runs_in_workdir() -> None:

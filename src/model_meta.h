@@ -37,8 +37,9 @@ void model_meta_wait_catalog(const struct provider *provider, long timeout_ms, h
 
 /* Wait for the metadata sources to settle: an active probe for a model, without cancelling it,
  * and, bounded by MODEL_META_WAIT_MS, the catalog refresh, started here if due
- * (model_meta_wait_catalog). A probe for the listing alone is not waited for. NULL-safe. */
-void model_meta_wait(struct provider *provider);
+ * (model_meta_wait_catalog). A probe for the listing alone is not waited for. A non-NULL `tick`
+ * returning non-zero abandons the wait early, leaving the work running. NULL-safe. */
+void model_meta_wait(struct provider *provider, http_tick_cb tick, void *tick_user);
 
 /* Bounded model_meta_wait for callers that must stay responsive. `timeout_ms` is measured from
  * each source's start, not per call, so callers stacked on one request path share the budget.

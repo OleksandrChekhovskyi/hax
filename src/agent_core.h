@@ -8,6 +8,10 @@
 #include "provider.h"
 #include "tool.h"
 
+struct session_log;
+struct session_meta;
+struct transcript_log;
+
 /* State and conversation-record bookkeeping shared by the interactive and one-shot frontends:
  * the canonical flat item log (struct agent_session) with its views and mutators, and the
  * helpers that keep the record consistent with its logs and background tasks. Anything here
@@ -84,10 +88,11 @@ void agent_session_init(struct agent_session *session, struct provider *provider
  * provider with no configured or default model leaves the model unset until one is chosen. */
 void agent_session_reconfigure(struct agent_session *session, struct provider *provider);
 
-/* Wait for model metadata and update cached effort. Returns true if it changed. `previous`, when
- * non-NULL, receives ownership of the replaced value; otherwise the old value is freed. */
+/* Wait for model metadata and update cached effort, staging a change as `log`'s selection
+ * (NULL-safe). Returns true if it changed. `previous`, when non-NULL, receives ownership of the
+ * replaced value; otherwise the old value is freed. */
 int agent_session_resync_effort(struct agent_session *session, struct provider *provider,
-                                char **previous);
+                                struct session_log *log, char **previous);
 
 void agent_session_free(struct agent_session *session);
 
@@ -148,10 +153,6 @@ enum agent_resume_tail {
 
 enum agent_resume_tail agent_session_resume_tail(const struct agent_session *session);
 
-struct session_log;
-struct session_meta;
-struct transcript_log;
-
 /* What an adopted record leaves for the run continuing it. */
 struct agent_resumed {
     struct session_log *session_log; /* owned; NULL unless recording reopened the file */
@@ -206,9 +207,6 @@ struct agent_absorb_result {
 
 /* Transfer completed turn items into the session. The caller still owns and resets `turn`. */
 struct agent_absorb_result agent_session_absorb(struct agent_session *session, struct turn *turn);
-
-struct transcript_log;
-struct session_log;
 
 /* Record items both logs have not seen yet; NULL-safe on either log. */
 void agent_flush_logs(struct transcript_log *tlog, struct session_log *slog,

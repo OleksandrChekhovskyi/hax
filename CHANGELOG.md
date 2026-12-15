@@ -35,6 +35,9 @@ notes (see [docs/releasing.md](docs/releasing.md)).
   details are fetched. The stats line under the resumed conversation shows the context limit it
   was recorded with. Where none was recorded, as in conversations from earlier versions, it shows
   the limit known at that moment, which can differ from the one shown originally.
+- `hax -p` prints its banner as soon as it starts instead of after the model's details are
+  fetched, so a program running hax in the background sees the session id right away. SIGUSR1
+  and SIGINT work from then on.
 - `/session`, and a message sent right after resuming or switching models, show a spinner while
   they wait for the model's details. Esc cancels the wait, as in `/model`, and an unsent message
   returns to the editor.

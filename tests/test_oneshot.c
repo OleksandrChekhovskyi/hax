@@ -720,6 +720,22 @@ static void test_sigusr1_during_resumed_compaction(void)
     config_set_override("context_limit", CONFIG_VALUE_DEFAULT);
 }
 
+/* Occurrences of `needle` in the file at `path`. */
+static int count_in_file(const char *path, const char *needle)
+{
+    FILE *file = fopen(path, "r");
+    EXPECT(file != NULL);
+    if (!file)
+        return -1;
+    char *text = read_stream(file);
+    fclose(file);
+    int count = 0;
+    for (const char *at = strstr(text, needle); at; at = strstr(at + 1, needle))
+        count++;
+    free(text);
+    return count;
+}
+
 static int aborted_compaction_calls;
 
 static int aborted_compaction_stream(struct provider *provider, const struct context *context,
@@ -740,8 +756,41 @@ static int aborted_compaction_stream(struct provider *provider, const struct con
 }
 
 /* A signal during the resumed compaction cancels the whole send: no seed, no turn launched
- * against the uncompacted window, and the run still reports the interrupt. */
+ * against the uncompacted window, no turn timing to replace the previous one's, and the run
+ * still reports the interrupt. */
 static void test_sigint_during_resumed_compaction(void)
+{
+    configure_recorded_run();
+    struct provider provider = {
+        .name = "test-provider",
+        .default_model = "unused",
+        .stream = over_threshold_stream,
+    };
+    struct hax_opts options = {.raw = 1, .json = 1};
+    struct captured_run run = capture_run(&provider, "hello", &options);
+    EXPECT(run.result == 0);
+    captured_run_free(&run);
+
+    char *path = recorded_session_path();
+    int user_turns = count_in_file(path, "\"type\":\"user_turn\"");
+    config_set_override("context_limit", "1000");
+    struct hax_opts resume_options = {.raw = 1, .json = 1, .resume_path = path};
+    provider.stream = aborted_compaction_stream;
+    aborted_compaction_calls = 0;
+    run = capture_run(&provider, NULL, &resume_options);
+    EXPECT(run.result == 130);
+    EXPECT(aborted_compaction_calls == 1);
+    EXPECT(count_in_file(path, "\"type\":\"user_turn\"") == user_turns);
+    EXPECT(strstr(run.out, "\"outcome\":\"interrupted\"") != NULL);
+    EXPECT(strstr(run.out, "compact_seed") == NULL);
+    EXPECT(strstr(run.err, "interrupted") != NULL);
+    captured_run_free(&run);
+    free(path);
+    config_set_override("context_limit", CONFIG_VALUE_DEFAULT);
+}
+
+/* A dead stream stops a resumed run before its pre-send compaction reaches the provider. */
+static void test_json_write_failure_skips_resumed_compaction(void)
 {
     configure_recorded_run();
     struct provider provider = {
@@ -757,17 +806,44 @@ static void test_sigint_during_resumed_compaction(void)
     char *path = recorded_session_path();
     config_set_override("context_limit", "1000");
     struct hax_opts resume_options = {.raw = 1, .json = 1, .resume_path = path};
-    provider.stream = aborted_compaction_stream;
-    aborted_compaction_calls = 0;
-    run = capture_run(&provider, NULL, &resume_options);
-    EXPECT(run.result == 130);
-    EXPECT(aborted_compaction_calls == 1);
-    EXPECT(strstr(run.out, "\"outcome\":\"interrupted\"") != NULL);
-    EXPECT(strstr(run.out, "compact_seed") == NULL);
-    EXPECT(strstr(run.err, "interrupted") != NULL);
+    provider.stream = summarizing_stream;
+    summarizing_calls = 0;
+    run = capture_run_piped_stdout(&provider, NULL, &resume_options, 1);
+    EXPECT(run.result == 1);
+    EXPECT(summarizing_calls == 0);
+    EXPECT(strstr(run.err, "cannot write --json stream") != NULL);
     captured_run_free(&run);
     free(path);
     config_set_override("context_limit", CONFIG_VALUE_DEFAULT);
+}
+
+/* A session file that cannot be created is reported, and the stream names no id rather than one
+ * that does not resume. */
+static void test_unrecordable_session_is_reported(void)
+{
+    configure_test_run();
+    char *state_file = xasprintf("%s/state", t_tempdir());
+    FILE *file = fopen(state_file, "w");
+    EXPECT(file != NULL);
+    if (file)
+        fclose(file);
+    setenv("XDG_STATE_HOME", state_file, 1);
+    config_set_override("no_session", "0");
+    struct provider provider = {
+        .name = "test-provider",
+        .default_model = "unused",
+        .stream = response_stream,
+    };
+
+    struct hax_opts options = {.raw = 1, .json = 1};
+    struct captured_run run = capture_run(&provider, "hello", &options);
+    EXPECT(run.result == 0);
+    EXPECT(strstr(run.out, "\"type\":\"session\"") != NULL);
+    EXPECT(strstr(run.out, "\"id\"") == NULL);
+    EXPECT(strstr(run.out, "\"session_id\"") == NULL);
+    EXPECT(strstr(run.err, "this run won't be recorded") != NULL);
+    captured_run_free(&run);
+    free(state_file);
 }
 
 static void test_missing_model_is_diagnostic(void)
@@ -801,6 +877,8 @@ int main(void)
     test_promptless_resume_adds_continuation();
     test_resumed_run_compacts_oversized_window();
     test_sigint_during_resumed_compaction();
+    test_json_write_failure_skips_resumed_compaction();
+    test_unrecordable_session_is_reported();
     test_sigusr1_during_resumed_compaction();
     test_missing_model_is_diagnostic();
     config_free();

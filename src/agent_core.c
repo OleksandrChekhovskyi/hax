@@ -265,7 +265,7 @@ void agent_session_reconfigure(struct agent_session *session, struct provider *p
 }
 
 int agent_session_resync_effort(struct agent_session *session, struct provider *provider,
-                                char **previous)
+                                struct session_log *log, char **previous)
 {
     if (previous)
         *previous = NULL;
@@ -287,6 +287,8 @@ int agent_session_resync_effort(struct agent_session *session, struct provider *
         free(session->effort);
     session->effort = effort;
     export_selection(provider, session);
+    session_log_set_meta(log, agent_provider_log_name(provider), session->model,
+                         session->model_label, session->effort, config_str("preset"));
     return 1;
 }
 

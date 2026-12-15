@@ -42,6 +42,7 @@ struct oneshot_state {
     long started_ms;
     long context_tokens;
     int json;           /* stream conversation records as JSONL on stdout */
+    int json_opened;    /* the opening session record has been streamed */
     size_t json_cursor; /* session items already streamed */
     int json_errno;     /* first stream-write failure; 0 while the stream is healthy */
 };
@@ -51,6 +52,14 @@ static enum agent_signal oneshot_poll(void *user)
 {
     (void)user;
     return agent_interrupt_signal();
+}
+
+/* Ends a startup wait on an abort. A pause lets the wait, the step in progress, finish, so the
+ * prompt it records carries the settled effort. */
+static int abort_requested(void *user)
+{
+    (void)user;
+    return agent_interrupt_signal() == AGENT_SIGNAL_ABORT;
 }
 
 /* A failure is reported even under --json: the run goes on against the full window, and no
@@ -117,8 +126,38 @@ static void emit_json_record(struct oneshot_state *state, json_t *record)
     json_decref(record);
 }
 
+/* The run's identity in the file-header schema: the session id once its file exists, and the
+ * live selection, which on a resumed run reflects this run rather than the original header. The
+ * consumer knows when it launched the process, so no timestamp is fabricated. */
+static void emit_json_session_record(struct oneshot_state *state)
+{
+    const struct agent_session *session = &state->session;
+    const char *preset = config_str("preset");
+    char *cwd = getcwd(NULL, 0);
+    struct session_header header = {
+        .id = session_log_resume_hint(state->session_log),
+        .cwd = cwd,
+        .provider = agent_provider_id(state->provider),
+        .model = session->model,
+        .model_label = session->model_label,
+        .effort = session->effort,
+        .preset = (preset && *preset) ? preset : NULL,
+    };
+    emit_json_record(state, session_header_to_json(&header));
+    free(cwd);
+}
+
+static void emit_json_opening(struct oneshot_state *state)
+{
+    if (!state->json_opened) {
+        emit_json_session_record(state);
+        state->json_opened = 1;
+    }
+}
+
 static void emit_json_items(struct oneshot_state *state)
 {
+    emit_json_opening(state);
     while (!state->json_errno && state->json_cursor < state->session.n_items)
         emit_json_record(state, item_to_json(&state->session.items[state->json_cursor++]));
 }
@@ -150,27 +189,6 @@ static enum agent_signal loop_checkpoint(void *user)
     }
     /* Sample after the emission too: a signal may land during a blocking write. */
     return agent_interrupt_signal();
-}
-
-/* The run's identity in the file-header schema: the session id when recording, and the live
- * selection, which on a resumed run reflects this run rather than the original header. The
- * consumer knows when it launched the process, so no timestamp is fabricated. */
-static void emit_json_session_record(struct oneshot_state *state)
-{
-    const struct agent_session *session = &state->session;
-    const char *preset = config_str("preset");
-    char *cwd = getcwd(NULL, 0);
-    struct session_header header = {
-        .id = session_log_resume_hint(state->session_log),
-        .cwd = cwd,
-        .provider = agent_provider_id(state->provider),
-        .model = session->model,
-        .model_label = session->model_label,
-        .effort = session->effort,
-        .preset = (preset && *preset) ? preset : NULL,
-    };
-    emit_json_record(state, session_header_to_json(&header));
-    free(cwd);
 }
 
 static const char *loop_outcome_name(enum agent_loop_outcome outcome)
@@ -264,9 +282,6 @@ static int open_session(struct oneshot_state *state, const struct hax_opts *opti
             session_log_open(agent_provider_log_name(provider), session->model,
                              session->model_label, session->effort, config_str("preset"));
     }
-    /* The banner announces the id before the first provider call, so the file must exist by
-     * then: a run killed outright never reaches the exit hint. */
-    session_log_begin(state->session_log);
     return 0;
 }
 
@@ -291,7 +306,9 @@ static void print_start_banner(const struct oneshot_state *state, const struct h
     else if (options->resume_path)
         fprintf(stderr, " (resumed)");
 
-    const char *session_id = session_log_resume_hint(state->session_log);
+    /* A fresh session's file appears only with the prompt, once the model's metadata settles;
+     * a run stopped before then has nothing to resume. */
+    const char *session_id = session_log_id(state->session_log);
     if (session_id)
         fprintf(stderr, " · session %s", session_id);
     fprintf(stderr, "%s\n\n", tty ? ANSI_RESET : "");
@@ -384,27 +401,27 @@ static void oneshot_state_destroy(struct oneshot_state *state)
 }
 
 /* Prepare the run up to its first provider call: process-wide signal dispositions, the resolved
- * session (fresh or resumed) with its logs, the run announcement, and the clock. Returns -1
- * after printing a diagnostic; the caller owns state cleanup either way. */
+ * session (fresh or resumed) with its logs, and the run announcement. Returns -1 after printing
+ * a diagnostic; the caller owns state cleanup either way. */
 static int start_run(struct oneshot_state *state, const char *prompt,
                      const struct hax_opts *options)
 {
     struct provider *provider = state->provider;
 
     /* Headless mode still needs fatal signals to terminate its spawned process groups. The
-     * graceful request handlers are installed only around the run's provider work; a stray
-     * pause signal outside that window is ignored rather than left at its process-killing
-     * default. */
+     * graceful request handlers then cover the run from before its announcement to the end of
+     * its provider work (end_graceful_window); startup waits poll their latch. */
     interrupt_install_fatal_signal_handlers();
     interrupt_set_fatal_signal_hook(bash_shell_pgids_kill);
-    signal(SIGUSR1, SIG_IGN);
+    interrupt_clear_requests();
+    interrupt_install_request_signal_handlers();
     /* A vanished stdout consumer must surface as a checked write error, not as SIGPIPE death,
      * which would skip killing spawned process groups and task cleanup. Tool children reset
      * to the default disposition before exec. */
     signal(SIGPIPE, SIG_IGN);
 
-    /* Effort must reflect the completed startup probe before session initialization. */
-    model_meta_wait(provider);
+    /* The banner goes out before the metadata wait, so a supervisor sees the session id
+     * immediately; settle_selection() corrects the effort it announced. */
     agent_session_init(&state->session, provider, options);
     if (!state->session.model || !*state->session.model) {
         hax_err("no model selected for provider '%s' — pass --model or set HAX_MODEL",
@@ -424,21 +441,54 @@ static int start_run(struct oneshot_state *state, const char *prompt,
         return -1;
     }
 
-    /* The stream carries the banner's facts (and later the stats) structurally, so --json emits
-     * records in their place; stderr keeps only genuine diagnostics. */
-    if (state->json) {
-        emit_json_session_record(state);
-        /* Bail before the first provider call: with no working stream the run has no value. */
+    /* --json's session and result records carry the banner's facts and the stats, so stderr
+     * keeps only genuine diagnostics there. */
+    if (!state->json)
+        print_start_banner(state, options);
+    return 0;
+}
+
+static void print_effort_change(const char *previous, const char *current)
+{
+    int tty = isatty(fileno(stderr));
+    fprintf(stderr, "%shax: effort %s → %s%s\n", tty ? ANSI_DIM : "",
+            previous ? previous : "(unset)", current ? current : "(unset)", tty ? ANSI_RESET : "");
+}
+
+/* Wait for the model metadata the first request depends on, then settle the effort the banner
+ * announced from startup metadata, announcing a change. Returns -1 after printing a
+ * diagnostic. */
+static int settle_selection(struct oneshot_state *state)
+{
+    struct provider *provider = state->provider;
+
+    /* Unbounded on the probe, unlike the REPL's wait: no prompt needs to stay responsive, and a
+     * router probe may be loading the very model the run is about to use. */
+    model_meta_wait(provider, abort_requested, NULL);
+    state->started_ms = monotonic_ms();
+    /* An abort ends the run before its first request, keeping nothing that needs the effort. */
+    if (abort_requested(NULL))
+        return 0;
+
+    char *previous_effort = NULL;
+    if (agent_session_resync_effort(&state->session, provider, state->session_log,
+                                    &previous_effort) &&
+        !state->json)
+        print_effort_change(previous_effort, state->session.effort);
+    free(previous_effort);
+
+    /* A fresh session's file appears with the prompt, so its opening record waits for the first
+     * items to name only an id that resumes. Any other id is final now, and a dead stream must
+     * stop a resumed run before its pre-send compaction calls the provider. */
+    if (state->json && (!state->session_log || session_log_materialized(state->session_log))) {
+        emit_json_opening(state);
         if (state->json_errno) {
             hax_err("cannot write --json stream: %s", strerror(state->json_errno));
             return -1;
         }
-    } else {
-        print_start_banner(state, options);
     }
 
-    state->started_ms = monotonic_ms();
-    /* The startup metadata wait normally started the catalog refresh already. */
+    /* The metadata wait normally started the catalog refresh already. */
     model_meta_prefetch(provider);
     long stale_days = catalog_stale_days();
     if (stale_days > 0)
@@ -480,6 +530,10 @@ static void run_user_turn(struct oneshot_state *state, const char *prompt, int m
     /* Persist the triggering prompt before entering a provider call that may not return. */
     agent_flush_logs(state->transcript, state->session_log, state->session.items,
                      state->session.n_items);
+    /* The banner already named the id, so a file that could not be created must not pass in
+     * silence. */
+    if (state->session_log && !session_log_materialized(state->session_log))
+        hax_warn("cannot create the session file; this run won't be recorded");
     if (state->json) {
         emit_json_items(state);
         /* A dead stream means nobody is supervising the run: don't launch the provider call.
@@ -488,6 +542,14 @@ static void run_user_turn(struct oneshot_state *state, const char *prompt, int m
             loop_result_stopped(loop_result, AGENT_LOOP_INTERRUPTED);
             return;
         }
+    }
+    /* A pause requested during startup, or any stop since, ends the run here with the prompt
+     * recorded for a promptless resume. */
+    enum agent_signal stop = agent_interrupt_signal();
+    if (stop != AGENT_SIGNAL_NONE) {
+        loop_result_stopped(loop_result, stop == AGENT_SIGNAL_ABORT ? AGENT_LOOP_INTERRUPTED
+                                                                    : AGENT_LOOP_PAUSED);
+        return;
     }
 
     struct agent_loop_params loop_params = {
@@ -530,7 +592,10 @@ static int finish_run(struct oneshot_state *state, const struct agent_loop_resul
         result = ONESHOT_EXIT_INTERRUPTED;
 
     agent_finalize_tasks(&state->session, state->transcript, state->session_log);
-    session_log_user_turn(state->session_log, monotonic_ms() - state->started_ms);
+    /* A run stopped before its first request has no turn to time, and a record would replace the
+     * previous turn's duration. */
+    if (loop_result->turns > 0)
+        session_log_user_turn(state->session_log, monotonic_ms() - state->started_ms);
 
     /* A short run may finish before the initial catalog fetch can price its usage. */
     struct agent_stats stats;
@@ -559,6 +624,15 @@ static int finish_run(struct oneshot_state *state, const struct agent_loop_resul
     return result;
 }
 
+/* After the run's provider work the outcome is decided, and shutdown (task finalization, the
+ * pricing drain) must not swallow a first Ctrl-C, deliberately even though that makes the final
+ * report best-effort under a stop signal. handle_loop_result reads the latch. */
+static void end_graceful_window(void)
+{
+    interrupt_install_fatal_signal_handlers();
+    signal(SIGUSR1, SIG_IGN);
+}
+
 int oneshot_run(struct provider *provider, const char *prompt, const struct hax_opts *options)
 {
     int max_turns = config_int("max_turns");
@@ -568,36 +642,34 @@ int oneshot_run(struct provider *provider, const char *prompt, const struct hax_
         .json = options->json,
     };
 
-    if (start_run(&state, prompt, options) != 0) {
+    if (start_run(&state, prompt, options) != 0 || settle_selection(&state) != 0) {
+        end_graceful_window();
         oneshot_state_destroy(&state);
         return 1;
     }
 
-    /* The graceful window covers the run's provider work: the resumed compaction pass below and
-     * the agent loop. Any earlier, a latch would silently defeat the signal during unbounded
-     * startup waits; afterwards the outcome is decided, and shutdown (task finalization, the
-     * pricing drain) must not swallow a first Ctrl-C — deliberately even though that makes the
-     * final report best-effort under a stop signal. handle_loop_result reads the latch. */
-    interrupt_clear_requests();
-    interrupt_install_request_signal_handlers();
-
+    /* An abort requested during startup discards the unsent prompt, while a pause leaves it to
+     * run_user_turn to record. */
+    enum agent_signal startup_stop = agent_interrupt_signal();
+    enum agent_signal stop = startup_stop == AGENT_SIGNAL_ABORT ? startup_stop : AGENT_SIGNAL_NONE;
     /* The REPL's compaction before a send: the loop compacts only at seams it reaches itself,
      * so a resumed record over the threshold is compacted here. */
-    if (compact_due(&state.session, state.provider, prompt))
+    if (startup_stop == AGENT_SIGNAL_NONE && compact_due(&state.session, state.provider, prompt)) {
         auto_compact(COMPACT_THRESHOLD, &state);
+        /* A stop during the compaction cancels the whole send, like the REPL's pre-send
+         * transaction. */
+        stop = agent_interrupt_signal();
+    }
 
     struct agent_loop_result loop_result;
-    enum agent_signal stop = agent_interrupt_signal();
     if (stop != AGENT_SIGNAL_NONE) {
-        /* The stop belongs to the compaction and cancels the whole send, like the REPL's
-         * pre-send transaction: nothing is appended and no turn launches. */
+        /* Nothing is appended and no turn launches. */
         loop_result_stopped(&loop_result, stop == AGENT_SIGNAL_ABORT ? AGENT_LOOP_INTERRUPTED
                                                                      : AGENT_LOOP_PAUSED);
     } else {
         run_user_turn(&state, prompt, max_turns, &loop_result);
     }
-    interrupt_install_fatal_signal_handlers();
-    signal(SIGUSR1, SIG_IGN);
+    end_graceful_window();
 
     int result = finish_run(&state, &loop_result, max_turns);
     agent_loop_result_destroy(&loop_result);

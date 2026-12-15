@@ -147,7 +147,7 @@ static void test_background_probe_publishes_metadata(void)
     struct provider *provider = factory ? provider_construct(factory) : NULL;
     EXPECT(provider != NULL);
     if (provider) {
-        model_meta_wait(provider);
+        model_meta_wait(provider, NULL, NULL);
         EXPECT(model_meta_context(provider, "probe-model") == 12345);
         EXPECT(model_meta_max_output(provider, "probe-model") == 6789);
 

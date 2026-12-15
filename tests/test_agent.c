@@ -8,7 +8,6 @@
 #include "agent_core.h"
 #include "compact.h"
 #include "config.h"
-#include "effort.h"
 #include "harness.h"
 #include "item.h"
 #include "model_meta.h"
@@ -260,58 +259,6 @@ static void test_apply_settings_refreshes_on_model_or_provider_change(void)
     EXPECT_STR_EQ(refresh_last_model, "model-b");
     free(out);
 
-    fixture_free(&f);
-}
-
-/* ---------- agent_session_resync_effort ---------- */
-
-static const char *const RESYNC_LADDER[] = {"low", "medium", "high", "max"};
-
-static size_t resync_list_efforts(struct provider *p, const char *const **out)
-{
-    (void)p;
-    *out = RESYNC_LADDER;
-    return sizeof(RESYNC_LADDER) / sizeof(RESYNC_LADDER[0]);
-}
-
-/* The probe behind the narrowing runs in the background, so a session
- * resolves its effort before any answer exists. The next user turn has to
- * pick the answer up — nothing else re-resolves until the user switches
- * something. */
-static void test_resync_effort_follows_late_metadata(void)
-{
-    struct fixture f;
-    fixture_init(&f);
-    f.provider.list_efforts = resync_list_efforts;
-    setenv("HAX_EFFORT", "max", 1);
-
-    /* Where a run starts: a ladder, nothing narrowing it, so the configured
-     * level stands. */
-    EXPECT(agent_session_resync_effort(&f.session, &f.provider, NULL) == 1);
-    EXPECT_STR_EQ(f.session.effort, "max");
-    char *prev = (char *)"sentinel";
-    EXPECT(agent_session_resync_effort(&f.session, &f.provider, &prev) == 0);
-    EXPECT(prev == NULL); /* nothing replaced, nothing handed back */
-
-    /* What a landing probe publishes: this model stops at "high". */
-    struct model_info m;
-    model_info_init(&m);
-    m.id = xstrdup("model-a");
-    effort_set_add(&m.efforts, "low");
-    effort_set_add(&m.efforts, "medium");
-    effort_set_add(&m.efforts, "high");
-    model_meta_store(&f.provider, &m);
-    model_info_clear(&m);
-
-    /* The replaced value comes back for the note the REPL prints: the
-     * banner overhead is still asserting it. */
-    EXPECT(agent_session_resync_effort(&f.session, &f.provider, &prev) == 1);
-    EXPECT_STR_EQ(f.session.effort, "high");
-    EXPECT_STR_EQ(prev, "max");
-    free(prev);
-    EXPECT(agent_session_resync_effort(&f.session, &f.provider, NULL) == 0);
-
-    unsetenv("HAX_EFFORT");
     fixture_free(&f);
 }
 
@@ -760,7 +707,6 @@ int main(void)
     test_apply_settings_quiet_prints_nothing();
     test_apply_settings_switches_without_model();
     test_apply_settings_refreshes_on_model_or_provider_change();
-    test_resync_effort_follows_late_metadata();
     test_new_conversation_resets_everything();
     test_undo_reverts_history_and_file();
     test_undo_with_continuation_cuts_disk_and_memory_alike();

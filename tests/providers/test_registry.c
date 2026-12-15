@@ -303,7 +303,7 @@ static void test_unwarmed_provider_sends_no_probe(void)
     struct provider *provider = provider_construct_unwarmed(provider_find("opencode-go"));
     EXPECT(provider != NULL);
     if (provider) {
-        model_meta_wait(provider);
+        model_meta_wait(provider, NULL, NULL);
         struct pollfd pending = {.fd = listener.listener_fd, .events = POLLIN};
         EXPECT(poll(&pending, 1, 0) == 0);
         provider->destroy(provider);

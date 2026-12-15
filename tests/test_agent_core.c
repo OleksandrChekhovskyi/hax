@@ -7,6 +7,7 @@
 
 #include "agent_core.h"
 #include "catalog.h"
+#include "effort.h"
 #include "harness.h"
 #include "item.h"
 #include "loopback.h"
@@ -410,6 +411,91 @@ static void test_resolve_effort(void)
     expect_effort(&p, "m", "high");
     expect_effort(&p2, "m", NULL);
     unsetenv("HAX_EFFORT");
+}
+
+static const char *const RESYNC_LADDER[] = {"low", "medium", "high", "max"};
+
+static size_t resync_list_efforts(struct provider *p, const char *const **out)
+{
+    (void)p;
+    *out = RESYNC_LADDER;
+    return sizeof(RESYNC_LADDER) / sizeof(RESYNC_LADDER[0]);
+}
+
+/* What a landing probe publishes: this model stops at "high". */
+static void store_efforts_up_to_high(struct provider *provider)
+{
+    struct model_info m;
+    model_info_init(&m);
+    m.id = xstrdup("model-a");
+    effort_set_add(&m.efforts, "low");
+    effort_set_add(&m.efforts, "medium");
+    effort_set_add(&m.efforts, "high");
+    model_meta_store(provider, &m);
+    model_info_clear(&m);
+}
+
+/* A session configured for "max" before the provider has reported anything. */
+static void init_resync_session(struct agent_session *session, struct provider *provider)
+{
+    setenv("HAX_MODEL", "model-a", 1);
+    setenv("HAX_EFFORT", "max", 1);
+    struct hax_opts opts = {0};
+    agent_session_init(session, provider, &opts);
+    unsetenv("HAX_MODEL");
+}
+
+/* The probe behind a narrowing runs in the background, so a session resolves its effort before
+ * any answer exists. The next user turn has to pick the answer up: nothing else re-resolves until
+ * the user switches something. */
+static void test_resync_effort_follows_late_metadata(void)
+{
+    struct provider provider = {.name = "test", .list_efforts = resync_list_efforts};
+    struct agent_session session;
+    init_resync_session(&session, &provider);
+    EXPECT_STR_EQ(session.effort, "max");
+    char *prev = (char *)"sentinel";
+    EXPECT(agent_session_resync_effort(&session, &provider, NULL, &prev) == 0);
+    EXPECT(prev == NULL); /* nothing replaced, nothing handed back */
+
+    /* The replaced value comes back for the frontend's note, since the banner still shows it. */
+    store_efforts_up_to_high(&provider);
+    EXPECT(agent_session_resync_effort(&session, &provider, NULL, &prev) == 1);
+    EXPECT_STR_EQ(session.effort, "high");
+    EXPECT_STR_EQ(prev, "max");
+    free(prev);
+    EXPECT(agent_session_resync_effort(&session, &provider, NULL, NULL) == 0);
+
+    unsetenv("HAX_EFFORT");
+    agent_session_free(&session);
+    model_meta_release(&provider);
+}
+
+/* A log opened with the startup effort records the resynced one, which the next request sends. */
+static void test_resync_effort_stages_log_selection(void)
+{
+    setenv("XDG_STATE_HOME", t_tempdir(), 1);
+    struct provider provider = {.name = "test", .list_efforts = resync_list_efforts};
+    struct agent_session session;
+    init_resync_session(&session, &provider);
+    struct session_log *log = session_log_open("test", "model-a", NULL, session.effort, NULL);
+    EXPECT(log != NULL);
+
+    store_efforts_up_to_high(&provider);
+    EXPECT(agent_session_resync_effort(&session, &provider, log, NULL) == 1);
+    struct item prompt = {.kind = ITEM_USER_MESSAGE, .text = (char *)"hi"};
+    session_log_append(log, &prompt, 1);
+    char *path = xstrdup(session_log_path(log));
+    session_log_close(log);
+
+    struct session_meta meta;
+    EXPECT(session_read_meta(path, &meta) == 0);
+    EXPECT_STR_EQ(meta.effort, "high");
+    session_meta_free(&meta);
+    free(path);
+    unsetenv("HAX_EFFORT");
+    agent_session_free(&session);
+    model_meta_release(&provider);
 }
 
 static char *test_model_label(struct provider *p, const char *model)
@@ -966,7 +1052,7 @@ static void test_prepare_resumed_skips_metadata_wait(void)
     unsetenv("HAX_NO_SESSION");
     agent_session_free(&session);
     loopback_release(&server);
-    model_meta_wait(&provider);
+    model_meta_wait(&provider, NULL, NULL);
     model_meta_release(&provider);
     loopback_stop(&server);
 }
@@ -1031,6 +1117,8 @@ int main(void)
     test_build_system_prompt_default_no_suffix();
     test_build_system_prompt_with_suffix();
     test_resolve_effort();
+    test_resync_effort_follows_late_metadata();
+    test_resync_effort_stages_log_selection();
     test_recording_enabled();
     test_session_init_model_label();
     test_session_init_raw();
