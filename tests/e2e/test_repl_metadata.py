@@ -76,8 +76,6 @@ def test_session_waits() -> None:
         term.type("/session")
         term.send("Enter")
         term.wait_for("fetching model metadata...")
-        # The first Esc requests a pause and the second the abort that ends the wait.
-        term.send("Escape")
         term.send("Escape")
         # Well inside the five-second metadata budget, so only the Esc can have ended the wait.
         term.expect_screen(
@@ -124,8 +122,6 @@ def test_send_waits() -> None:
         term.type("hello")
         term.send("Enter")
         term.wait_for("fetching model metadata...")
-        # The first Esc requests a pause and the second the abort that ends the wait.
-        term.send("Escape")
         term.send("Escape")
         term.expect_screen(
             """

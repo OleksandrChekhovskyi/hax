@@ -27,22 +27,20 @@ struct busy *busy_begin(const char *label)
 int busy_tick(void *user)
 {
     (void)user;
-    return interrupt_abort_requested();
+    /* A fetch has no clean boundary to pause at, so the first Esc's pause request cancels it. */
+    return interrupt_pause_requested();
 }
 
 int busy_end(struct busy *b)
 {
     interrupt_resolve_pending_escape();
-    int cancelled = interrupt_abort_requested();
+    int cancelled = interrupt_pause_requested();
     interrupt_disarm();
     footer_hide(b->footer);
     footer_free(b->footer);
     free(b);
-    /* A cancelled window would otherwise vanish without a trace — the
-     * spinner is erased and the caller prints nothing. Leave the same
-     * dim marker the agent loop leaves on an interrupted turn, so
-     * scrollback shows the command was abandoned, not silently empty.
-     * Only reachable on a TTY (cancelled is always 0 otherwise). */
+    /* With the spinner erased and the caller silent, an abandoned command would leave no trace;
+     * mark it as an interrupted turn is marked. */
     if (cancelled) {
         printf(ANSI_DIM INTERRUPT_MARKER ANSI_RESET "\n");
         fflush(stdout);

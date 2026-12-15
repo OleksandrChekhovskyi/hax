@@ -674,12 +674,14 @@ static int install_login_and_report(json_t *entry)
         free(path);
         free(install.superseded);
         /* The grant would otherwise stay active with its token stored nowhere. */
-        revoke_refresh_token(json_string_value(json_object_get(entry, "refresh_token")),
-                             "revoking unsaved login...");
+        if (revoke_refresh_token(json_string_value(json_object_get(entry, "refresh_token")),
+                                 "revoking unsaved login...") != 0)
+            ui_note("could not revoke the unsaved login server-side — it expires on its own");
         return -1;
     }
     if (install.superseded) {
-        revoke_refresh_token(install.superseded, "revoking previous login...");
+        if (revoke_refresh_token(install.superseded, "revoking previous login...") != 0)
+            ui_note("could not revoke the previous login server-side — it expires on its own");
         free(install.superseded);
     }
 

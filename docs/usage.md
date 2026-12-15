@@ -256,6 +256,10 @@ pause and interrupt from outside; see [One-shot mode](#one-shot-mode).
 Resuming an interrupted conversation (`--resume`, `-c`, `/resume`) offers the same empty-Enter
 continue at the first prompt.
 
+A spinner that only waits, such as fetching models, usage, or model details, has nothing to pause:
+the first Esc ends it and returns to the prompt. A message you just sent that was waiting on model
+details comes back to the prompt unsent.
+
 ## Terminal notifications
 
 hax tells the terminal whether it is working, waiting for you, done, or failed (OSC 7501), so

@@ -41,6 +41,8 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 ### Fixed
 
+- A single Esc cancels a wait such as fetching models, usage, or model details, or a Codex
+  login step. It took two presses, and the first showed nothing.
 - On `codex`, `openai`, and the OpenCode providers, recent GPT models cache the system prompt
   instead of reading it in full every turn, so turns cost less and use less of a subscription's
   limits. A custom Responses provider in front of OpenAI can opt in with `system_message`.
