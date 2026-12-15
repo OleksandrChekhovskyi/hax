@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <poll.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -8,6 +9,7 @@
 
 #include "harness.h"
 #include "loopback.h"
+#include "system/clock.h"
 #include "transport/http.h"
 
 static void make_url(char *url, size_t size, int port)
@@ -227,6 +229,123 @@ static void test_sse_cancellation(void)
     free(response.error_body);
 }
 
+static long cancel_at_ms;
+static int cancel_fired;
+
+/* Cancel 100ms after the server accepted the connection, while the response is still held. */
+static int cancel_while_idle(void *user)
+{
+    struct loopback *server = user;
+    if (!atomic_load(&server->accepted))
+        return 0;
+    if (!cancel_at_ms)
+        cancel_at_ms = monotonic_ms() + 100;
+    if (monotonic_ms() < cancel_at_ms)
+        return 0;
+    cancel_fired = 1;
+    return 1;
+}
+
+/* A cancel requested while the server sends nothing lands within a fraction of a second, though
+ * libcurl runs its progress callback on an idle connection only about once a second. */
+static void test_idle_transfer_cancels_quickly(void)
+{
+    struct loopback server = {.hold = 1};
+    loopback_reply_ok(&server, 0, "late");
+    int port = loopback_start(&server);
+    EXPECT(port > 0);
+    if (port <= 0)
+        return;
+
+    char url[64];
+    make_url(url, sizeof(url), port);
+    char *body = NULL;
+    cancel_at_ms = 0;
+    cancel_fired = 0;
+    int result = http_get(url, NULL, 10, 0, cancel_while_idle, &server, &body, NULL);
+    long late_ms = monotonic_ms() - cancel_at_ms;
+    loopback_release(&server);
+    loopback_stop(&server);
+
+    EXPECT(result == -1);
+    EXPECT(body == NULL);
+    EXPECT(cancel_fired);
+    EXPECT(late_ms < 300);
+    free(body);
+}
+
+static int always_cancel(void *user)
+{
+    (void)user;
+    return 1;
+}
+
+/* A cancel latched before the transfer starts never even connects, wherever libcurl would yield:
+ * the transfer checks it before each step. */
+static void test_cancel_before_start_never_connects(void)
+{
+    struct loopback idle = {0};
+    int port = loopback_listen(&idle);
+    EXPECT(port > 0);
+    if (port <= 0)
+        return;
+
+    char url[64];
+    make_url(url, sizeof(url), port);
+    struct event_capture capture = {0};
+    struct http_response response;
+    int result = http_sse_post(url, NULL, "{}", 2, 2, capture_event, &capture, always_cancel, NULL,
+                               &response);
+    struct pollfd poll_fd = {.fd = idle.listener_fd, .events = POLLIN};
+    EXPECT(poll(&poll_fd, 1, 0) == 0);
+    loopback_stop(&idle);
+
+    EXPECT(result == -1);
+    EXPECT(response.cancelled == 1);
+    free(response.error_body);
+}
+
+/* An event handler that requests a stop, as the agent's does on Esc. */
+static int cancel_on_event(const char *event_name, const char *data, void *user)
+{
+    (void)event_name;
+    (void)data;
+    *(int *)user = 1;
+    return 0;
+}
+
+static int cancel_requested(void *user)
+{
+    return *(int *)user;
+}
+
+/* A cancel requested while the final chunk is handled still cancels, though the transfer has
+ * completed by the time it is polled. */
+static void test_sse_cancel_on_final_chunk(void)
+{
+    struct loopback server = {
+        .response = "HTTP/1.1 200 OK\r\nContent-Length: 28\r\nConnection: close\r\n\r\n"
+                    "event: message\ndata: hello\n\n",
+    };
+    int port = loopback_start(&server);
+    EXPECT(port > 0);
+    if (port <= 0)
+        return;
+
+    char url[64];
+    make_url(url, sizeof(url), port);
+    int cancel = 0;
+    struct http_response response;
+    int result = http_sse_post(url, NULL, "{}", 2, 2, cancel_on_event, &cancel, cancel_requested,
+                               &cancel, &response);
+    loopback_stop(&server);
+
+    EXPECT(cancel == 1);
+    EXPECT(result == -1);
+    EXPECT(response.cancelled == 1);
+    free(response.error_body);
+}
+
 /* OAuth endpoints report state through non-2xx JSON, so http_post must surface the status and
  * body instead of collapsing them into -1 like the other buffered helpers. */
 static void test_post_exposes_error_status(void)
@@ -322,5 +441,8 @@ int main(void)
     test_sse_success();
     test_sse_error_response();
     test_sse_cancellation();
+    test_idle_transfer_cancels_quickly();
+    test_sse_cancel_on_final_chunk();
+    test_cancel_before_start_never_connects();
     T_REPORT();
 }

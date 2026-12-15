@@ -18,9 +18,9 @@ if [ "$(uname -s)" != Darwin ]; then
     exit 1
 fi
 
-# Big Sur, the first release for Apple Silicon. The variable also reaches jansson's build, and
-# the availability error keeps hax from calling anything newer without a runtime check.
-MACOSX_DEPLOYMENT_TARGET=11.0
+# Monterey, whose system libcurl (7.77) has curl_multi_poll. The variable also reaches jansson's
+# build, and the availability error keeps hax from calling anything newer without a runtime check.
+MACOSX_DEPLOYMENT_TARGET=12.0
 export MACOSX_DEPLOYMENT_TARGET
 
 BUILD_DIR=${BUILD_DIR:-build-macos}

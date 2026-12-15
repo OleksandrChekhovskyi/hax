@@ -46,6 +46,9 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 - A single Esc cancels a wait such as fetching models, usage, or model details, or a Codex
   login step. It took two presses, and the first showed nothing.
+- Esc takes effect immediately on a response that has not started streaming, instead of after up
+  to a second, and hax no longer takes up to a second to exit while model details or the model
+  catalog are still being fetched.
 - On `codex`, `openai`, and the OpenCode providers, recent GPT models cache the system prompt
   instead of reading it in full every turn, so turns cost less and use less of a subscription's
   limits. A custom Responses provider in front of OpenAI can opt in with `system_message`.

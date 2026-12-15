@@ -36,7 +36,8 @@ add_project_arguments(
 
 # include_type system turns the dependencies' -I flags into -isystem, so clang-tidy doesn't report
 # findings inside third-party headers (Homebrew installs them outside the default include path).
-libcurl = dependency('libcurl', include_type: 'system')
+# >=7.66.0 for curl_multi_poll.
+libcurl = dependency('libcurl', version: '>=7.66.0', include_type: 'system')
 # >=2.13 for json_object_update_recursive.
 jansson = dependency('jansson', version: '>=2.13', include_type: 'system')
 threads = dependency('threads')

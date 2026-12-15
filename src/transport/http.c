@@ -9,7 +9,7 @@
 #include <time.h>
 #include <curl/curl.h>
 #include <curl/easy.h>
-#include <curl/system.h>
+#include <curl/multi.h>
 #include <curl/typecheck-gcc.h>
 
 #include "buf.h"
@@ -24,6 +24,8 @@
 #define HTTP_USER_AGENT "hax/" HAX_VERSION
 /* Bound server-requested waits so an interactive request remains responsive. */
 #define RETRY_AFTER_MAX_MS (2L * 60L * 1000L)
+/* Longest a cancellable transfer goes without polling its tick, such as on an idle connection. */
+#define TICK_INTERVAL_MS 50
 
 struct transfer_tick {
     http_tick_cb callback;
@@ -66,6 +68,52 @@ static int poll_transfer(struct transfer_tick *tick)
 
     tick->cancelled = 1;
     return 1;
+}
+
+/* Run the transfer. One with a tick goes through a multi handle that polls it at least every
+ * TICK_INTERVAL_MS: libcurl runs the progress callback only about once a second on an idle
+ * connection, which would hold a cancel back that long. */
+static CURLcode perform_transfer(CURL *curl, struct transfer_tick *tick)
+{
+    if (!tick->callback)
+        return curl_easy_perform(curl);
+
+    CURLM *multi = curl_multi_init();
+    if (!multi)
+        return CURLE_OUT_OF_MEMORY;
+    if (curl_multi_add_handle(multi, curl) != CURLM_OK) {
+        curl_multi_cleanup(multi);
+        return CURLE_FAILED_INIT;
+    }
+
+    CURLcode result = CURLE_ABORTED_BY_CALLBACK;
+    for (;;) {
+        /* Before advancing: the step after a wait may send the request. */
+        if (poll_transfer(tick))
+            break;
+        int running = 0;
+        if (curl_multi_perform(multi, &running) != CURLM_OK) {
+            result = CURLE_FAILED_INIT;
+            break;
+        }
+        /* Before completion: a cancel requested while the last data was handled still counts. */
+        if (poll_transfer(tick))
+            break;
+        if (!running) {
+            int queued = 0;
+            CURLMsg *message = curl_multi_info_read(multi, &queued);
+            result =
+                message && message->msg == CURLMSG_DONE ? message->data.result : CURLE_FAILED_INIT;
+            break;
+        }
+        if (curl_multi_poll(multi, NULL, 0, TICK_INTERVAL_MS, NULL) != CURLM_OK) {
+            result = CURLE_FAILED_INIT;
+            break;
+        }
+    }
+    curl_multi_remove_handle(multi, curl);
+    curl_multi_cleanup(multi);
+    return result;
 }
 
 static int trace_sse_callback(const char *event_name, const char *data, void *user)
@@ -204,17 +252,6 @@ static size_t receive_sse_data(char *data, size_t size, size_t count, void *user
     return len;
 }
 
-static int poll_sse_transfer(void *user, curl_off_t download_total, curl_off_t downloaded,
-                             curl_off_t upload_total, curl_off_t uploaded)
-{
-    (void)download_total;
-    (void)downloaded;
-    (void)upload_total;
-    (void)uploaded;
-    struct sse_request_state *state = user;
-    return poll_transfer(&state->tick);
-}
-
 int http_sse_post(const char *url, const char *const *headers, const char *body, size_t body_len,
                   long idle_timeout_s, sse_cb callback, void *user, http_tick_cb tick,
                   void *tick_user, struct http_response *response)
@@ -257,13 +294,6 @@ int http_sse_post(const char *url, const char *const *headers, const char *body,
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, &state);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receive_sse_data);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
-    if (tick) {
-        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
-        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, poll_sse_transfer);
-        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &state);
-    } else {
-        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 1L);
-    }
     curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 1L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     /* A total timeout would reject healthy long streams. The low-speed timeout detects dead
@@ -274,7 +304,7 @@ int http_sse_post(const char *url, const char *const *headers, const char *body,
     }
 
     trace_request("POST", url, headers, body, body_len);
-    CURLcode result = curl_easy_perform(curl);
+    CURLcode result = perform_transfer(curl, &state.tick);
 
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
@@ -314,17 +344,6 @@ static size_t receive_buffered_data(char *data, size_t size, size_t count, void 
 
     buf_append(&state->body, data, len);
     return len;
-}
-
-static int poll_buffered_transfer(void *user, curl_off_t download_total, curl_off_t downloaded,
-                                  curl_off_t upload_total, curl_off_t uploaded)
-{
-    (void)download_total;
-    (void)downloaded;
-    (void)upload_total;
-    (void)uploaded;
-    struct buffered_request_state *state = user;
-    return poll_transfer(&state->tick);
 }
 
 /* `content_type` is a complete "Content-Type: ..." header line or NULL. With `any_status` set, a
@@ -373,19 +392,12 @@ static int buffered_request(const char *url, const char *const *headers, const c
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 2L);
     if (timeout_s > 0)
         curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeout_s);
-    if (tick) {
-        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
-        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, poll_buffered_transfer);
-        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &state);
-    } else {
-        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 1L);
-    }
 
     const char **trace_headers = body ? copy_headers_with(headers, content_type) : NULL;
     trace_request(body ? "POST" : "GET", url, body ? trace_headers : headers, body, body_len);
     free(trace_headers);
 
-    CURLcode result = curl_easy_perform(curl);
+    CURLcode result = perform_transfer(curl, &state.tick);
     long status = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     if (status_out)
