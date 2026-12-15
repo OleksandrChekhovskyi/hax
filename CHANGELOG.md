@@ -31,6 +31,8 @@ notes (see [docs/releasing.md](docs/releasing.md)).
   that needs `set -g focus-events on`. `notify: bel` rings every time, as before. The bell also
   replaces the desktop notification some terminals got before; `notify: osc9` brings that back, now
   with a preview of the answer.
+- `/session` shows a spinner while it waits for the model's details, and Esc cancels the wait,
+  as `/model` does.
 
 ### Fixed
 

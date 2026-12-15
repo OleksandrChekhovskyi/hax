@@ -88,6 +88,12 @@ void session_command(struct agent_state *state)
     struct session_rows rows = {0};
     char row[256], formatted[32];
 
+    /* The effort and context rows read model metadata, so let an in-flight probe land before
+     * printing anything. The budget runs from the probe's start, so the effort resync's own wait
+     * below finds it settled or spent. */
+    if (agent_wait_model_meta(state, state->provider) != 0)
+        return;
+
     const char *hint = session_log_resume_hint(state->session_log);
     print_session_row(&rows, "session", hint ? hint : "not recorded");
 

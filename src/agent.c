@@ -14,6 +14,7 @@
 #include "agent_stats.h"
 #include "agent_stream.h"
 #include "banner.h"
+#include "busy.h"
 #include "catalog.h"
 #include "compact.h"
 #include "config.h"
@@ -97,6 +98,17 @@ void agent_display_refresh(struct agent_state *state)
     }
     if (markdown_enabled())
         render->md = md_new(md_emit_to_disp, &render->disp, md_cols());
+}
+
+int agent_wait_model_meta(struct agent_state *state, struct provider *provider)
+{
+    struct busy *busy = busy_begin("fetching model metadata...");
+    model_meta_wait_ms(provider, MODEL_META_WAIT_MS, busy_tick, NULL);
+    if (busy_end(busy)) {
+        disp_sync_external_line(&state->render->disp);
+        return -1;
+    }
+    return 0;
 }
 
 /* Show one summary per user turn: its duration, the latest context snapshot, and cumulative

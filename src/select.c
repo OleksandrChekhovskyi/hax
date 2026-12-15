@@ -428,12 +428,8 @@ static struct model_pick_result choose_model(struct agent_state *state, struct p
 static int load_effort_levels(struct agent_state *state, struct provider *provider,
                               const char *model, struct effort_set *levels)
 {
-    struct busy *busy = busy_begin("fetching model metadata...");
-    model_meta_wait_ms(provider, MODEL_META_WAIT_MS, busy_tick, NULL);
-    if (busy_end(busy)) {
-        disp_sync_external_line(&state->render->disp);
+    if (agent_wait_model_meta(state, provider) != 0)
         return -1;
-    }
     model_meta_efforts(provider, model, levels);
     return 0;
 }

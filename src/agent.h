@@ -90,6 +90,11 @@ void agent_apply_settings(struct agent_state *state, struct provider *provider,
 /* Rebuild display settings between provider streams, and apply a changed program_status. */
 void agent_display_refresh(struct agent_state *state);
 
+/* Wait for `provider`'s model metadata (model_meta_wait_ms) behind a spinner that Esc cancels.
+ * Returns -1 when Esc abandoned the wait, with the interruption already on screen, and 0
+ * otherwise. */
+int agent_wait_model_meta(struct agent_state *state, struct provider *provider);
+
 /* Compact the conversation on its own: watch for Esc, append a summary seed that stands in for
  * the older history, and hide the "compacting..." spinner when done. `instructions` may be NULL.
  * Only COMPACT_MANUAL reports a compaction that cannot start. One Esc cancels only before the

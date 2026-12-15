@@ -204,6 +204,7 @@ e2e_scenarios = [
     'repl_compact',
     'repl_complete',
     'repl_interrupt',
+    'repl_metadata',
     'repl_notify',
     'repl_resize',
     'repl_smoke',
