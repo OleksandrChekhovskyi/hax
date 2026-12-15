@@ -11,9 +11,13 @@
 #include "config.h"
 #include "harness.h"
 #include "item.h"
+#include "loopback.h"
+#include "model_meta.h"
+#include "probe_fixture.h"
 #include "provider.h"
 #include "session.h"
 #include "xalloc.h"
+#include "system/clock.h"
 #include "transport/api_error.h"
 #include "transport/http.h"
 
@@ -881,6 +885,35 @@ static void test_pause_before_summary_cancels(void)
     agent_session_free(&session);
 }
 
+/* A compaction right after resuming waits for the model probe, and Esc ends that wait at once
+ * rather than when the metadata budget runs out. */
+static void test_pause_during_metadata_wait_cancels(void)
+{
+    struct loopback server = {.hold = 1};
+    loopback_reply_ok(&server, 0, "{}");
+    probe_fixture_port = loopback_start(&server);
+    EXPECT(probe_fixture_port > 0);
+    struct agent_session session;
+    init_session(&session);
+    struct provider provider = {
+        .name = "test", .stream = mock_stream, .probe_model = probe_fixture_hook};
+    model_meta_refresh(&provider, session.model);
+    reset_mock(MOCK_SUCCESS);
+    mock.signal = AGENT_SIGNAL_PAUSE;
+
+    long started_ms = monotonic_ms();
+    struct compact_result result = run_compaction(&session, &provider, NULL);
+    EXPECT(monotonic_ms() - started_ms < 1000);
+    EXPECT(result.outcome == COMPACT_CANCELLED);
+    EXPECT(mock.stream_calls == 0);
+
+    compact_result_destroy(&result);
+    agent_session_free(&session);
+    loopback_release(&server);
+    model_meta_release(&provider);
+    loopback_stop(&server);
+}
+
 static void test_pause_after_summary_starts_keeps_it(void)
 {
     struct agent_session session;
@@ -942,6 +975,7 @@ int main(void)
     test_rejects_incomplete_response();
     test_discards_cancelled_summary();
     test_pause_before_summary_cancels();
+    test_pause_during_metadata_wait_cancels();
     test_pause_after_summary_starts_keeps_it();
     test_abort_mid_summary_cancels();
     T_REPORT();

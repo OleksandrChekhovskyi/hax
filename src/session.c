@@ -121,6 +121,7 @@ static json_t *turn_usage_to_json(const struct turn_usage *usage)
     json_set_nonnegative_real(object, "cost_total", usage->cost_total);
     if (usage->cost_estimated)
         json_object_set_new(object, "cost_estimated", json_true());
+    json_set_nonnegative_integer(object, "context_limit", usage->context_limit);
     json_set_optional_string(object, "provider_label", usage->provenance.provider_label);
     json_set_optional_string(object, "model_label", usage->provenance.model_label);
     json_set_optional_string(object, "effort", usage->provenance.effort);
@@ -174,6 +175,7 @@ static struct turn_usage *turn_usage_from_json(const json_t *object)
     usage->cost_output = json_get_real_or_negative(object, "cost_out");
     usage->cost_total = json_get_real_or_negative(object, "cost_total");
     usage->cost_estimated = json_is_true(json_object_get(object, "cost_estimated"));
+    usage->context_limit = json_get_integer_or_negative(object, "context_limit");
     usage->provenance.provider_label = json_dup_string(object, "provider_label");
     usage->provenance.model_label = json_dup_string(object, "model_label");
     usage->provenance.effort = json_dup_string(object, "effort");

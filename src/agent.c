@@ -112,16 +112,20 @@ int agent_wait_model_meta(struct agent_state *state, struct provider *provider)
 }
 
 /* Show one summary per user turn: its duration, the latest context snapshot, and cumulative
- * session spend. Wrap only at segment boundaries to keep values intact. */
+ * session spend. Wrap only at segment boundaries to keep values intact. A positive
+ * `context_limit` replaces the live model's. */
 static void display_stats_line(struct render_ctx *render, const struct provider *provider,
-                               const struct agent_session *session, long elapsed_ms)
+                               const struct agent_session *session, long elapsed_ms,
+                               long context_limit)
 {
     struct agent_stats stats;
     agent_stats_collect(session, 0, 0, provider, &stats);
+    if (context_limit <= 0)
+        context_limit = model_meta_context(provider, session->model);
     char segments[AGENT_STATS_MAX_SEGMENTS][AGENT_STATS_SEGMENT_LEN];
-    int segment_count = agent_format_stats_segments(
-        segments, stats.context_tokens, model_meta_context(provider, session->model), elapsed_ms,
-        stats.total.spend, stats.total.spend_estimated);
+    int segment_count =
+        agent_format_stats_segments(segments, stats.context_tokens, context_limit, elapsed_ms,
+                                    stats.total.spend, stats.total.spend_estimated);
     if (segment_count == 0)
         return;
 
@@ -602,9 +606,12 @@ static void replay_user_turn(struct render_ctx *render, const struct agent_sessi
         disp_putc(&render->disp, '\n');
     disp_commit_newlines(&render->disp);
     disp_flush(&render->disp);
-    /* A resumed screen ends as the original did, with the last user turn's stats. */
+    /* A resumed screen ends as the original did, with the last user turn's stats. A record
+     * predating recorded limits falls back to the live limit without waiting for the model probe,
+     * so it may read the catalog's limit rather than the provider's. */
     if (provider)
-        display_stats_line(render, provider, session, session->last_user_turn_ms);
+        display_stats_line(render, provider, session, session->last_user_turn_ms,
+                           agent_session_last_context_limit(session));
 }
 
 void agent_resume_session(struct agent_state *state, const char *path)
@@ -872,6 +879,18 @@ static void notify_work_end(enum notify_state state, const char *message)
 {
     notify_status(state);
     notify_attention(message);
+}
+
+/* An Esc before the request went out leaves the prompt unsent; hand it back to the editor. */
+static void return_unsent_prompt(struct render_ctx *render, struct input *input, const char *line)
+{
+    notify_work_end(NOTIFY_STATE_IDLE, "paused");
+    if (!*line)
+        return;
+    disp_block_separator(&render->disp);
+    ui_note("message not sent — press Enter to send it");
+    disp_sync_external_line(&render->disp);
+    input_set_preseed(input, line);
 }
 
 static void notify_manual_compact_end(enum compact_outcome outcome, const char *error_message)
@@ -1196,28 +1215,31 @@ int agent_run(struct provider **provider_io, const struct hax_opts *options)
 
         notify_status(NOTIFY_STATE_WORKING);
 
+        /* The compaction threshold and the effort sent read model metadata, which a send right
+         * after resuming or switching models can precede. A slash command's wait opens its block
+         * in dispatch; this one opens its own, since an interruption prints straight to the
+         * terminal. */
+        disp_block_separator(&render.disp);
+        if (agent_wait_model_meta(&state, current_provider) != 0) {
+            return_unsent_prompt(&render, input, line);
+            free(line);
+            continue;
+        }
+
         /* Compact before appending the prompt rather than when a user turn ends: only a send
          * proves the conversation continues. A failed pass lets the send proceed. */
         if (compact_due(&session, current_provider, line)) {
             agent_compact(&state, NULL, COMPACT_THRESHOLD);
-            /* An Esc during compaction stops the send as well: nothing launches after it, and
-             * the prompt returns to the editor unsent. A compaction it cut short stays due. */
+            /* An Esc during compaction stops the send as well: nothing launches after it. A
+             * compaction it cut short stays due. */
             if (agent_interrupt_signal() != AGENT_SIGNAL_NONE) {
-                notify_work_end(NOTIFY_STATE_IDLE, "paused");
-                if (*line) {
-                    disp_block_separator(&render.disp);
-                    ui_note("message not sent — press Enter to send it");
-                    disp_sync_external_line(&render.disp);
-                    input_set_preseed(input, line);
-                }
+                return_unsent_prompt(&render, input, line);
                 free(line);
                 continue;
             }
         }
 
-        /* Clear stale editor interrupts before arming first-Esc pause and second-Esc abort. Arm
-         * before the bookkeeping below, which can wait seconds for model metadata, so that Esc
-         * and focus changes reach the watcher meanwhile. */
+        /* Clear stale editor interrupts before arming first-Esc pause and second-Esc abort. */
         interrupt_clear_requests();
         interrupt_arm();
 
@@ -1316,7 +1338,7 @@ int agent_run(struct provider **provider_io, const struct hax_opts *options)
         session_log_user_turn(state.session_log, user_turn_ms);
 
         if (!user_turn_errored)
-            display_stats_line(&render, current_provider, &session, user_turn_ms);
+            display_stats_line(&render, current_provider, &session, user_turn_ms, 0);
 
         notify_user_turn_end(&loop_result, &session, user_turn_from);
         /* Only now: the watcher records the focus changes notify_user_turn_end() decides on. */

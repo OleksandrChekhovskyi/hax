@@ -28,7 +28,7 @@ static void install_catalog(void)
     if (!file)
         return;
     fputs("{\"prov\": {\"models\": {"
-          "\"m\": {\"cost\": {\"input\": 2, \"output\": 8}},"
+          "\"m\": {\"cost\": {\"input\": 2, \"output\": 8}, \"limit\": {\"context\": 200000}},"
           "\"free-m\": {\"cost\": {\"input\": 0, \"output\": 0}}"
           "}}}",
           file);
@@ -120,6 +120,7 @@ static void test_turn_usage_with_reported_cost(void)
     EXPECT(turn_usage->cost_cache_read == 200 * 2.0 / 1e6);
     EXPECT(turn_usage->cost_output == 50 * 8.0 / 1e6);
     EXPECT(turn_usage->elapsed_ms == 1500);
+    EXPECT(turn_usage->context_limit == 200000);
     free(turn_usage);
 }
 
@@ -135,6 +136,7 @@ static void test_turn_usage_with_duration_only(void)
         EXPECT(turn_usage->cost_total < 0);
         EXPECT(!turn_usage->cost_estimated);
         EXPECT(turn_usage->cost_input < 0 && turn_usage->cost_output < 0);
+        EXPECT(turn_usage->context_limit == -1);
         free(turn_usage);
     }
     EXPECT(agent_turn_usage_new(&empty, -1, &CATALOG_PROVIDER, "m") == NULL);
@@ -182,6 +184,7 @@ static void test_turn_usage_without_rates(void)
     EXPECT(turn_usage->cost_total < 0);
     EXPECT(!turn_usage->cost_estimated);
     EXPECT(turn_usage->usage.input_tokens == 1000000);
+    EXPECT(turn_usage->context_limit == -1);
     free(turn_usage);
 }
 

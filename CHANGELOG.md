@@ -31,8 +31,13 @@ notes (see [docs/releasing.md](docs/releasing.md)).
   that needs `set -g focus-events on`. `notify: bel` rings every time, as before. The bell also
   replaces the desktop notification some terminals got before; `notify: osc9` brings that back, now
   with a preview of the answer.
-- `/session` shows a spinner while it waits for the model's details, and Esc cancels the wait,
-  as `/model` does.
+- `hax -c` and `--resume` show the conversation right away instead of pausing while the model's
+  details are fetched. The stats line under the resumed conversation shows the context limit it
+  was recorded with. Where none was recorded, as in conversations from earlier versions, it shows
+  the limit known at that moment, which can differ from the one shown originally.
+- `/session`, and a message sent right after resuming or switching models, show a spinner while
+  they wait for the model's details. Esc cancels the wait, as in `/model`, and an unsent message
+  returns to the editor.
 
 ### Fixed
 

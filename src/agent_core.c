@@ -479,6 +479,15 @@ long agent_session_last_context_tokens(const struct agent_session *session)
     return last_context_tokens(&window, NULL);
 }
 
+long agent_session_last_context_limit(const struct agent_session *session)
+{
+    struct context window = agent_session_context(session);
+    size_t at;
+    if (last_context_tokens(&window, &at) < 0)
+        return -1;
+    return window.items[at].usage->context_limit;
+}
+
 int agent_user_turn_item_index(const struct agent_session *session, size_t turn_index,
                                size_t *item_index_out)
 {
@@ -541,37 +550,6 @@ long agent_session_context_estimate(const struct agent_session *session)
     return tokens + items_token_estimate(window.items + at + 1, window.n_items - at - 1);
 }
 
-static int usage_reports_tokens(const struct item *item)
-{
-    if (item->kind != ITEM_TURN_USAGE || !item->usage)
-        return 0;
-    const struct stream_usage *usage = &item->usage->usage;
-    return usage->input_tokens >= 0 || usage->output_tokens >= 0;
-}
-
-int agent_session_has_reported_usage(const struct agent_session *session)
-{
-    for (size_t i = 0; i < session->n_items; i++) {
-        if (usage_reports_tokens(&session->items[i]))
-            return 1;
-    }
-    /* A retired inherited usage record is neither this session's context nor its bill. */
-    for (size_t i = 0; i < session->n_retired; i++) {
-        if (!session->retired[i].inherited && usage_reports_tokens(&session->retired[i]))
-            return 1;
-    }
-    return 0;
-}
-
-/* The live path reads the context limit and rates only after the pre-request wait has let the
- * model probe land; a resumed record reads them before any request. Without reported tokens
- * nothing consults metadata, so there is nothing to wait for. */
-static void settle_resumed_metadata(struct provider *provider, const struct agent_session *session)
-{
-    if (provider && agent_session_has_reported_usage(session))
-        model_meta_wait_ms(provider, MODEL_META_WAIT_MS, NULL, NULL);
-}
-
 void agent_session_prepare_resumed(struct agent_session *session, struct provider *provider,
                                    const char *path, const struct session_meta *recorded,
                                    struct transcript_log *transcript, struct agent_resumed *out)
@@ -584,8 +562,9 @@ void agent_session_prepare_resumed(struct agent_session *session, struct provide
     session_log_set_meta(out->session_log, agent_provider_log_name(provider), session->model,
                          session->model_label, session->effort, config_str("preset"));
     transcript_log_append(transcript, session->items, session->n_items);
-
-    settle_resumed_metadata(provider, session);
+    /* Nothing here waits for metadata, but a due catalog refresh can run while the resumed prompt
+     * sits idle instead of holding up the first send. */
+    model_meta_prefetch(provider);
     out->tail = agent_session_resume_tail(session);
 }
 

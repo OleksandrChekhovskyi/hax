@@ -1,16 +1,23 @@
 /* SPDX-License-Identifier: MIT */
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "agent_core.h"
+#include "catalog.h"
 #include "harness.h"
 #include "item.h"
+#include "loopback.h"
+#include "model_meta.h"
+#include "probe_fixture.h"
 #include "provider.h"
 #include "session.h"
 #include "tool.h"
 #include "turn.h"
 #include "xalloc.h"
+#include "system/clock.h"
 
 static void test_session_append(void)
 {
@@ -818,6 +825,28 @@ static void test_last_context_tokens(void)
     agent_session_free(&session);
 }
 
+/* The limit comes from the same record as the window use, so a later record without token
+ * counts cannot pair its limit with an earlier record's tokens. */
+static void test_last_context_limit(void)
+{
+    struct agent_session session = {0};
+    EXPECT(agent_session_last_context_limit(&session) == -1);
+
+    agent_session_add_user(&session, "hello");
+    struct stream_usage usage = reported_usage();
+    agent_session_add_turn_usage(&session, NULL, &usage, 1000, NULL, ITEM_ORIGIN_NONE);
+    EXPECT(agent_session_last_context_limit(&session) == -1);
+    session.items[session.n_items - 1].usage->context_limit = 128000;
+    EXPECT(agent_session_last_context_limit(&session) == 128000);
+
+    struct stream_usage unreported = {-1, -1, -1, -1, -1, -1};
+    agent_session_add_turn_usage(&session, NULL, &unreported, 1000, NULL, ITEM_ORIGIN_NONE);
+    session.items[session.n_items - 1].usage->context_limit = 64000;
+    EXPECT(agent_session_last_context_limit(&session) == 128000);
+
+    agent_session_free(&session);
+}
+
 static void append_tool_turn(struct agent_session *session, const char *call_id, const char *output)
 {
     agent_session_append(session, (struct item){.kind = ITEM_TOOL_CALL,
@@ -876,44 +905,72 @@ static void test_compact_failures_clear(void)
     unsetenv("HAX_SYSTEM_PROMPT");
 }
 
-static void test_has_reported_usage(void)
+/* Binding a record reads what its tail owes the run and reopens its file only when recording. */
+/* The refresh starts while the resumed prompt waits rather than at the first send. */
+static void test_prepare_resumed_starts_catalog_refresh(void)
 {
+    struct loopback server = {0};
+    loopback_reply_ok(&server, 0, "{}");
+    int port = loopback_start(&server);
+    EXPECT(port > 0);
+    setenv("XDG_CACHE_HOME", t_tempdir(), 1);
+    char *url = xasprintf("http://127.0.0.1:%d/api.json", port);
+    setenv("HAX_CATALOG_URL", url, 1);
+    free(url);
+    setenv("HAX_NO_SESSION", "1", 1);
+    struct provider provider = {.name = "test", .catalog_id = "test"};
+    struct session_meta recorded = {.provider = "test", .model = "model"};
     struct agent_session session = {0};
-    EXPECT(!agent_session_has_reported_usage(&session));
-
+    session.model = xstrdup("model");
     agent_session_add_user(&session, "hello");
-    EXPECT(!agent_session_has_reported_usage(&session));
 
-    /* A duration-only usage record neither prices nor bounds anything. */
-    struct stream_usage unreported = {-1, -1, -1, -1, -1, -1};
-    agent_session_add_turn_usage(&session, NULL, &unreported, 1000, NULL, ITEM_ORIGIN_NONE);
-    EXPECT(!agent_session_has_reported_usage(&session));
+    struct agent_resumed resumed;
+    agent_session_prepare_resumed(&session, &provider, "/nonexistent/session.jsonl", &recorded,
+                                  NULL, &resumed);
+    const struct timespec poll_interval = {.tv_nsec = 10000000};
+    for (int i = 0; i < 300 && !atomic_load(&server.served); i++)
+        nanosleep(&poll_interval, NULL);
+    EXPECT(atomic_load(&server.served) == 1);
 
-    struct stream_usage usage = reported_usage();
-    agent_session_add_turn_usage(&session, NULL, &usage, 1000, NULL, ITEM_ORIGIN_NONE);
-    EXPECT(agent_session_has_reported_usage(&session));
-
-    /* An undone turn's usage record still prices the session. */
-    agent_session_retire(&session, 1);
-    EXPECT(session.n_items == 1);
-    EXPECT(agent_session_has_reported_usage(&session));
+    catalog_shutdown();
+    loopback_stop(&server);
     agent_session_free(&session);
-
-    /* A fork's inherited usage record bounds the live window but, once undone, neither prices nor
-     * bounds anything. */
-    struct agent_session fork = {0};
-    agent_session_add_user(&fork, "hello");
-    agent_session_add_turn_usage(&fork, NULL, &usage, 1000, NULL, ITEM_ORIGIN_NONE);
-    for (size_t i = 0; i < fork.n_items; i++)
-        fork.items[i].inherited = 1;
-    EXPECT(agent_session_has_reported_usage(&fork));
-    agent_session_retire(&fork, 0);
-    EXPECT(fork.n_items == 0);
-    EXPECT(!agent_session_has_reported_usage(&fork));
-    agent_session_free(&fork);
+    unsetenv("HAX_NO_SESSION");
+    unsetenv("HAX_CATALOG_URL");
 }
 
-/* Binding a record reads what its tail owes the run and reopens its file only when recording. */
+/* Binding a record reads only what it recorded, so a model probe still in flight does not hold up
+ * the replay. */
+static void test_prepare_resumed_skips_metadata_wait(void)
+{
+    struct loopback server = {.hold = 1};
+    loopback_reply_ok(&server, 0, "{}");
+    probe_fixture_port = loopback_start(&server);
+    EXPECT(probe_fixture_port > 0);
+    struct provider provider = {.name = "test", .probe_model = probe_fixture_hook};
+    struct session_meta recorded = {.provider = "test", .model = "model"};
+    struct agent_session session = {0};
+    session.model = xstrdup("model");
+    setenv("HAX_NO_SESSION", "1", 1);
+    agent_session_add_user(&session, "hello");
+    struct stream_usage usage = reported_usage();
+    agent_session_add_turn_usage(&session, NULL, &usage, 1000, NULL, ITEM_ORIGIN_NONE);
+    model_meta_refresh(&provider, session.model);
+
+    struct agent_resumed resumed;
+    long started_ms = monotonic_ms();
+    agent_session_prepare_resumed(&session, &provider, "/nonexistent/session.jsonl", &recorded,
+                                  NULL, &resumed);
+    EXPECT(monotonic_ms() - started_ms < 1000);
+
+    unsetenv("HAX_NO_SESSION");
+    agent_session_free(&session);
+    loopback_release(&server);
+    model_meta_wait(&provider);
+    model_meta_release(&provider);
+    loopback_stop(&server);
+}
+
 static void test_prepare_resumed(void)
 {
     struct provider mock = {.name = "mock"};
@@ -958,6 +1015,8 @@ static void test_prepare_resumed(void)
 
 int main(void)
 {
+    /* First: the catalog refresh starts at most once per process. */
+    test_prepare_resumed_starts_catalog_refresh();
     test_session_append();
     test_last_response_skips_empty_messages();
     test_continue_marker_is_not_a_user_turn();
@@ -991,9 +1050,10 @@ int main(void)
     test_mark_interrupt_empty_session();
     test_resume_tail_classification();
     test_last_context_tokens();
+    test_last_context_limit();
     test_context_estimate();
     test_compact_failures_clear();
-    test_has_reported_usage();
     test_prepare_resumed();
+    test_prepare_resumed_skips_metadata_wait();
     T_REPORT();
 }

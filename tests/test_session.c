@@ -46,6 +46,7 @@ static int turn_usage_equal(const struct turn_usage *a, const struct turn_usage 
            a->cost_cache_write == b->cost_cache_write && a->cost_output == b->cost_output &&
            a->cost_total == b->cost_total && a->cost_estimated == b->cost_estimated &&
            a->uncached_input_tokens == b->uncached_input_tokens &&
+           a->context_limit == b->context_limit &&
            nullable_strings_equal(a->provenance.provider_label, b->provenance.provider_label) &&
            nullable_strings_equal(a->provenance.model_label, b->provenance.model_label) &&
            nullable_strings_equal(a->provenance.effort, b->provenance.effort) &&
@@ -118,6 +119,7 @@ static struct turn_usage ESTIMATED_USAGE = {
     .cost_output = 0.084,
     .cost_total = 0.188,
     .cost_estimated = 1,
+    .context_limit = 262144,
     .provenance = {.provider_label = (char *)"llama.cpp",
                    .model_label = (char *)"qwen3-30b-a3b",
                    .effort = (char *)"high",
@@ -140,6 +142,7 @@ static struct turn_usage EXACT_USAGE = {
     .cost_output = -1,
     .cost_total = 0.0012,
     .cost_estimated = 0,
+    .context_limit = -1,
 };
 
 static struct item_image IMAGES[] = {

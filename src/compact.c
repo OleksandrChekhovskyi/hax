@@ -403,6 +403,12 @@ static void append_attempt_usage(const struct compact_params *params, const stru
                                         ITEM_ORIGIN_COMPACTION);
 }
 
+static int hooks_tick(void *user)
+{
+    const struct compact_hooks *hooks = user;
+    return hooks->poll && hooks->poll(hooks->user) != AGENT_SIGNAL_NONE;
+}
+
 void compact_run(const struct compact_params *params, struct compact_result *result)
 {
     memset(result, 0, sizeof(*result));
@@ -416,6 +422,15 @@ void compact_run(const struct compact_params *params, struct compact_result *res
     }
     if (params->session->n_items == 0) {
         result->outcome = COMPACT_EMPTY;
+        return;
+    }
+
+    /* A compaction right after resuming can precede the model probe. The effort resync below
+     * waits for it without a cancel hook, so wait here first, where the poll hook can end it. */
+    struct compact_hooks hooks = params->hooks;
+    model_meta_wait_ms(params->provider, MODEL_META_WAIT_MS, hooks_tick, &hooks);
+    if (hooks_tick(&hooks)) {
+        result->outcome = COMPACT_CANCELLED;
         return;
     }
 

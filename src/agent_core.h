@@ -160,9 +160,9 @@ struct agent_resumed {
 
 /* Bind an adopted record at `path` to the run continuing it: reopen the file for appending when
  * recording is enabled, stage the live selection there, append the history to `transcript`,
- * settle model metadata, and read what the record's tail owes the run. `recorded` is the file's
- * own selection, against which the staged one reads as an override. Call after the provider is
- * final and before anything consults model metadata. */
+ * start a due catalog refresh in the background (model_meta_prefetch), and read what the record's
+ * tail owes the run. `recorded` is the file's own selection, against which the staged one reads as
+ * an override. Call after the provider is final. */
 void agent_session_prepare_resumed(struct agent_session *session, struct provider *provider,
                                    const char *path, const struct session_meta *recorded,
                                    struct transcript_log *transcript, struct agent_resumed *out);
@@ -172,6 +172,10 @@ void agent_session_prepare_resumed(struct agent_session *session, struct provide
  * latest-usage snapshot, as the stats display reports it; compaction's own accounting, which
  * describes the summarized request rather than the fresh seed's window, is ignored. */
 long agent_session_last_context_tokens(const struct agent_session *session);
+
+/* Context limit recorded with the usage record agent_session_last_context_tokens() reads, or -1
+ * when there is no such record or it predates recorded limits. */
+long agent_session_last_context_limit(const struct agent_session *session);
 
 /* Count typed user prompts; synthetic compaction and continuation messages are excluded. */
 size_t agent_user_turn_count(const struct agent_session *session);
@@ -192,10 +196,6 @@ const char *agent_session_last_response(const struct agent_session *session, siz
  * record's request could not count: tool results answering its response and everything appended
  * after it, such as task notes. -1 when no usage record reports window use. */
 long agent_session_context_estimate(const struct agent_session *session);
-
-/* Whether any usage record that model metadata can price or bound reports input or output
- * tokens: live records, inherited or not, and retired records of this session's own turns. */
-int agent_session_has_reported_usage(const struct agent_session *session);
 
 struct turn;
 

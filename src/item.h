@@ -157,6 +157,7 @@ struct turn_usage {
     double cost_output;
     double cost_total;
     int cost_estimated;
+    long context_limit; /* tokens the request's model accepted; -1 = unknown */
     struct turn_provenance provenance;
 };
 

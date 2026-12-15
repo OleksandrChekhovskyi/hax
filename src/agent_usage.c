@@ -131,6 +131,7 @@ struct turn_usage *agent_turn_usage_new(const struct stream_usage *usage, long e
     turn_usage->cost_total = usage->cost;
     turn_usage->cost_estimated = 0;
     turn_usage->uncached_input_tokens = default_uncached_input(usage);
+    turn_usage->context_limit = -1;
     turn_usage->provenance = (struct turn_provenance){0};
 
     /* Without token counts, zero-valued categories would imply a decomposition we do not know. */
@@ -138,6 +139,10 @@ struct turn_usage *agent_turn_usage_new(const struct stream_usage *usage, long e
         return turn_usage;
     if (!model || !*model)
         return turn_usage;
+
+    long context_limit = model_meta_context(provider, model);
+    if (context_limit > 0)
+        turn_usage->context_limit = context_limit;
 
     struct catalog_entry rates;
     if (!model_meta_rates(provider, model, &rates))
