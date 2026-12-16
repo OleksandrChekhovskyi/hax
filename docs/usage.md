@@ -70,6 +70,9 @@ answer=$(hax -p "summarize the public API")
 hax -p "produce JSON only" >result.json 2>run.log
 ```
 
+On a terminal, the answer is shown as formatted Markdown, as in the REPL. Piped or redirected, it
+is the model's text without formatting.
+
 For orchestrators and scripts that want to observe a run as it happens — turns, tool calls,
 cost — `--json` (which implies `-p`) turns stdout into a JSONL event stream: the run's session
 records live as they are appended, closed by a `result` record with the outcome, final text,

@@ -37,6 +37,20 @@ static void test_partial_row_terminated(void)
     free(out);
 }
 
+static void test_trailing_controls_add_no_row(void)
+{
+    char *out = resolve_rows("code\n" ANSI_FG_DEFAULT);
+    EXPECT_STR_EQ(out, "code\n" ANSI_FG_DEFAULT);
+    free(out);
+}
+
+static void test_trailing_combining_mark_ends_its_row(void)
+{
+    char *out = resolve_rows("row\n\xcc\x81");
+    EXPECT_STR_EQ(out, "row\n\xcc\x81\n");
+    free(out);
+}
+
 static void test_retro_wrap_erases_partial_word(void)
 {
     char *out = resolve_rows("alpha beta"
@@ -283,6 +297,8 @@ int main(void)
     locale_init_utf8();
     test_plain_rows_pass_through();
     test_partial_row_terminated();
+    test_trailing_controls_add_no_row();
+    test_trailing_combining_mark_ends_its_row();
     test_retro_wrap_erases_partial_word();
     test_erase_keeps_style_runs();
     test_carriage_return_overprints_first_cell();

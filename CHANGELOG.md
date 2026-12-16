@@ -44,6 +44,8 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 - The `bash` and `read` tools keep up to 4 KiB of each output line instead of 500 bytes, so the
   model sees whole paragraphs of Markdown written one paragraph per line, including answers from
   `hax -p` run as a subagent. Minified files and other very long lines are still cut short.
+- `hax -p` shows its answer as formatted Markdown when stdout is a terminal, as the REPL does.
+  Piped or redirected output stays unformatted, and the `markdown` setting turns formatting off.
 
 ### Fixed
 

@@ -23,9 +23,12 @@
 #include "provider.h"
 #include "session.h"
 #include "transcript.h"
+#include "render/ctrl_strip.h"
+#include "render/markdown.h"
 #include "system/clock.h"
 #include "terminal/ansi.h"
 #include "terminal/interrupt.h"
+#include "terminal/vt_resolve.h"
 #include "tools/bash_process.h"
 
 /* 128 + SIGINT, the shell convention for an interrupted command. */
@@ -314,17 +317,70 @@ static void print_start_banner(const struct oneshot_state *state, const struct h
     fprintf(stderr, "%s\n\n", tty ? ANSI_RESET : "");
 }
 
+/* The renderer rewraps words by moving the cursor back over what it wrote, which erases the wrong
+ * cells wherever the terminal disagrees about a character's width, as it can over emoji. The whole
+ * answer is known, so it is gathered here and settled into plain rows before printing. */
+struct rendered_answer {
+    struct buf bytes;
+    int at_line_start; /* style escapes are zero-width, so only visible bytes decide this */
+};
+
+static void append_rendered(const char *bytes, size_t len, int is_raw, void *user)
+{
+    struct rendered_answer *answer = user;
+    buf_append(&answer->bytes, bytes, len);
+    if (!is_raw && len > 0)
+        answer->at_line_start = bytes[len - 1] == '\n';
+}
+
+/* Formatting is for a person at a terminal that understands it; a pipe or file, as well as a dumb
+ * terminal, keeps the model's text unformatted. */
+static int markdown_enabled(void)
+{
+    if (!isatty(fileno(stdout)))
+        return 0;
+    const char *terminal_type = getenv("TERM");
+    if (terminal_type && strcmp(terminal_type, "dumb") == 0)
+        return 0;
+    return config_bool("markdown");
+}
+
 static int print_assistant_messages(const struct item *items, size_t from, size_t to)
 {
+    struct rendered_answer answer = {.at_line_start = 1};
+    buf_init(&answer.bytes);
+    int width = md_cols();
+    struct md_renderer *md = markdown_enabled() ? md_new(append_rendered, &answer, width) : NULL;
+
     for (size_t i = from; i < to; i++) {
-        if (items[i].kind != ITEM_ASSISTANT_MESSAGE || !items[i].text || !*items[i].text)
+        const char *text = items[i].text;
+        if (items[i].kind != ITEM_ASSISTANT_MESSAGE || !text || !*text)
             continue;
 
-        size_t text_len = strlen(items[i].text);
-        fwrite(items[i].text, 1, text_len, stdout);
-        if (items[i].text[text_len - 1] != '\n')
-            fputc('\n', stdout);
+        size_t text_len = strlen(text);
+        if (md) {
+            /* The wrapper counts escapes in the model's text as visible cells, so a wrap would
+             * erase the wrong ones; they are untrusted terminal input anyway. */
+            char *visible = ctrl_strip_dup(text);
+            md_reset(md, width);
+            md_feed(md, visible, strlen(visible));
+            md_flush(md);
+            free(visible);
+            if (!answer.at_line_start) {
+                buf_append(&answer.bytes, "\n", 1);
+                answer.at_line_start = 1;
+            }
+        } else {
+            fwrite(text, 1, text_len, stdout);
+            if (text[text_len - 1] != '\n')
+                fputc('\n', stdout);
+        }
     }
+    if (md) {
+        vt_resolve(answer.bytes.data, answer.bytes.len, stdout);
+        md_free(md);
+    }
+    buf_free(&answer.bytes);
     return fflush(stdout) == EOF || ferror(stdout) ? -1 : 0;
 }
 

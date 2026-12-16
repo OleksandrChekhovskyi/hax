@@ -274,6 +274,14 @@ static bool row_has_glyphs(const struct terminal_row *row)
     return false;
 }
 
+static bool row_controls_only(const struct terminal_row *row)
+{
+    for (size_t i = 0; i < row->count; i++)
+        if (row->segments[i].kind != SEGMENT_CONTROL)
+            return false;
+    return true;
+}
+
 /* Pagers reset SGR state at every line, so each committed row must be style-self-contained:
  * reopen the styling carried in from earlier rows and close styling left open at the row end.
  * carried advances to the state the next row starts in. */
@@ -393,7 +401,12 @@ void vt_resolve(const char *bytes, size_t len, FILE *out)
         offset += consumed;
     }
 
-    if (row.count > 0)
+    /* Controls after the last line ending, such as a style closing, do not make a row of their
+     * own; the last committed row already closed its styling. */
+    if (!row_controls_only(&row))
         row_commit(&row, &carried, &style, out);
+    else
+        for (size_t i = 0; i < row.count; i++)
+            fwrite(row.segments[i].bytes, 1, row.segments[i].byte_len, out);
     row_free(&row);
 }

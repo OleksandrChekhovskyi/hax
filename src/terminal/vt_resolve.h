@@ -9,7 +9,8 @@
  *
  * Handles LF, CR, CSI nD/nC, and CSI K modes 0-2. Other escape sequences pass through as
  * zero-width terminal state. Cursor movement uses display cells, keeping wide glyphs and combining
- * marks intact. A nonempty final row is terminated with LF.
+ * marks intact. A final row with visible content is terminated with LF; one holding only escape
+ * sequences is written without one.
  *
  * SGR state is tracked across rows and each settled row is emitted style-self-contained: styling
  * carried in from earlier rows reopens before the row's content, and styling still open at the
