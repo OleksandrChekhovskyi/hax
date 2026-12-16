@@ -51,7 +51,7 @@ static const struct config_setting REGISTRY[] = {
 
     /* display */
     {.key = "markdown", .env_var = "HAX_MARKDOWN", .default_value = "1",
-     .description = "Render Markdown in the terminal (TTY only; piped output is always raw)",
+     .description = "Render Markdown in the terminal (TTY only; piped output is raw)",
      .choices = CONFIG_CHOICES_BOOL, .editable = 1},
     {.key = "show_reasoning", .env_var = "HAX_SHOW_REASONING",
      .description = "Show reasoning/CoT deltas live (default off)",

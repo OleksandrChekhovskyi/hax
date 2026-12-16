@@ -202,8 +202,8 @@ int main(int argc, char **argv)
     }
     if (parse_result == CLI_PARSE_ERROR)
         goto cleanup_config;
-    if (options.md) {
-        result = md_cli_run(options.md_path);
+    if (options.md != CLI_MD_OFF) {
+        result = md_cli_run(options.md_path, options.md == CLI_MD_ALWAYS);
         goto cleanup_config;
     }
     /* A usage report spawns nothing, so the recursion cap does not apply. */

@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import resource
 import select
 import subprocess
@@ -17,13 +18,16 @@ import harness
 DOCUMENT = "## Notes\n\nSome **bold** text with `code` that wraps past the edge.\n\n- item\n"
 
 
-def run_md(*args: str, stdin: str | None = None) -> harness.Result:
-    """Run `hax --md [args]` with stdout and stderr captured, feeding `stdin` when given."""
+def run_md(
+    *args: str, stdin: str | None = None, extra_env: dict[str, str] | None = None
+) -> harness.Result:
+    """Run `hax [args]` with stdout and stderr captured, feeding `stdin` when given; `args`
+    defaults to plain --md."""
     home, workdir = harness.make_home()
     proc = subprocess.run(
-        [str(harness.hax_binary()), "--md", *args],
+        [str(harness.hax_binary()), *(args or ["--md"])],
         cwd=workdir,
-        env=harness.mock_env(home, ""),
+        env=harness.mock_env(home, "", extra_env),
         input=stdin,
         stdin=None if stdin is not None else subprocess.DEVNULL,
         capture_output=True,
@@ -83,6 +87,26 @@ def test_pipe_gets_input_unchanged() -> None:
     harness.expect(result.stdout == large, "input over the formatting limit passes through")
 
 
+def test_always_formats_piped_output() -> None:
+    """--md=always formats output bound for a pipe too, as for less -R, wrapped at the width
+    setting since a pipe has none of its own."""
+    result = run_md(
+        "--md=always", stdin=DOCUMENT, extra_env={"NO_COLOR": "1", "HAX_DISPLAY_WIDTH": "40"}
+    )
+    harness.expect(result.returncode == 0, "the run exits 0", result)
+    harness.expect("\x1b[1m" in result.stdout, "the output carries formatting", result)
+    harness.expect(
+        re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
+        == "Notes\n\nSome bold text with code that wraps past\nthe edge.\n\n\u2022 item\n",
+        "the text is formatted and wrapped at 40 columns",
+        result,
+    )
+
+    wide = "word " * 24 + "end\n"  # 123 columns, past the width a pipe falls back to
+    result = run_md("--md=always", stdin=wide, extra_env={"HAX_DISPLAY_WIDTH": "140"})
+    harness.expect(result.stdout == wide, "a width beyond the fallback is honored", result)
+
+
 def test_dumb_terminal_gets_plain_text_without_controls() -> None:
     """A terminal that cannot show formatting gets the Markdown as written, minus the control
     sequences that untrusted input could use to drive the terminal: a raw 8-bit one is not valid
@@ -131,37 +155,41 @@ def test_stdin_streams_through() -> None:
     harness.expect(out == "second\n", "the input after the pause arrives too", result)
 
 
-def test_refuses_to_append_input_to_itself() -> None:
-    """Appending a file to itself would never reach its end, so it is refused, as cat does."""
+def test_refuses_to_write_input_to_itself() -> None:
+    """Copying a file onto itself would never reach its end, as cat refuses to, and formatting it
+    there would overwrite it, so both are refused."""
     home, workdir = harness.make_home()
     notes = workdir / "notes.md"
-    notes.write_text("# Notes\n")
-    with notes.open("ab") as output:
-        proc = subprocess.run(
-            [str(harness.hax_binary()), "--md", "notes.md"],
-            cwd=workdir,
-            env=harness.mock_env(home, ""),
-            stdin=subprocess.DEVNULL,
-            stdout=output,
-            stderr=subprocess.PIPE,
-            encoding="utf-8",
-            timeout=30,
-            check=False,
-            # Should the guard fail, the file stops growing at 1 MiB rather than filling the disk.
-            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, 1 << 20)),
+    for flag in ("--md", "--md=always"):
+        notes.write_text("# Notes\n")
+        with notes.open("ab") as output:
+            proc = subprocess.run(
+                [str(harness.hax_binary()), flag, "notes.md"],
+                cwd=workdir,
+                env=harness.mock_env(home, ""),
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.PIPE,
+                encoding="utf-8",
+                timeout=30,
+                check=False,
+                # Should the guard fail, the file stops growing at 1 MiB, not at a full disk.
+                preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, 1 << 20)),
+            )
+        # stdout went to the file, so the failure report shows none.
+        result = harness.Result(
+            subprocess.CompletedProcess(proc.args, proc.returncode, "", proc.stderr), workdir
         )
-    # stdout went to the file, so the failure report shows none.
-    result = harness.Result(
-        subprocess.CompletedProcess(proc.args, proc.returncode, "", proc.stderr), workdir
-    )
-    harness.expect(proc.returncode == 1, "the run exits 1", result)
-    harness.expect("notes.md is also the output" in proc.stderr, "stderr says why", result)
-    harness.expect(notes.read_text() == "# Notes\n", "the file is left as it was", result)
+        harness.expect(proc.returncode == 1, f"{flag} exits 1", result)
+        harness.expect("notes.md is also the output" in proc.stderr, f"{flag} says why", result)
+        harness.expect(
+            notes.read_text() == "# Notes\n", f"{flag} leaves the file as it was", result
+        )
 
 
 def test_missing_input_fails() -> None:
     """A file that cannot be read, or stdin left on the terminal, exits 1 with the reason."""
-    result = run_md("missing.md")
+    result = run_md("--md", "missing.md")
     harness.expect(result.returncode == 1, "a missing file exits 1", result)
     harness.expect(
         "cannot read missing.md: No such file or directory" in result.stderr,

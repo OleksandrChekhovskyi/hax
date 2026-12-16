@@ -44,7 +44,7 @@ hax --usage                      # account usage across providers
 | `--effort=LEVEL` | Select reasoning effort for this run. |
 | `--preset=NAME` | Apply a named preset; explicit provider/model/effort flags still win. `hax NAME` is a shortcut for it. |
 | `--usage` | Print account usage, as `/usage` does, and exit. Reports on the provider `--provider` or `--preset` selects, or else on every provider that reports usage and has credentials. |
-| `--md [FILE]` | Print a Markdown file, or piped stdin, and exit: formatted on a terminal as in the REPL, unchanged when piped or redirected. |
+| `--md[=WHEN] [FILE]` | Print a Markdown file, or piped stdin, and exit: formatted on a terminal as in the REPL, unchanged when piped or redirected. `--md=always` formats it wherever it goes, as for `less -R`. |
 | `-h`, `--help` | Show current CLI help. |
 | `-v`, `--version` | Show the version. |
 

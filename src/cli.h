@@ -22,6 +22,13 @@ enum cli_session_result {
     CLI_SESSION_ERROR,
 };
 
+/* Whether --md prints Markdown instead of starting a conversation, and when it formats it. */
+enum cli_md_mode {
+    CLI_MD_OFF = 0,
+    CLI_MD_AUTO,   /* formatted on a terminal */
+    CLI_MD_ALWAYS, /* formatted wherever stdout goes */
+};
+
 struct cli_selection {
     const char *provider;
     const char *model;
@@ -38,8 +45,8 @@ struct cli_options {
     int one_shot;
     int bare;
     int no_session;
-    int usage;           /* print account usage instead of starting a conversation */
-    int md;              /* print Markdown instead of starting a conversation */
+    int usage; /* print account usage instead of starting a conversation */
+    enum cli_md_mode md;
     const char *md_path; /* borrowed argv value; NULL reads stdin */
 };
 

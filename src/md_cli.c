@@ -15,6 +15,7 @@
 #include "render/md_print.h"
 #include "system/fd.h"
 #include "terminal/theme.h"
+#include "terminal/width.h"
 #include "text/utf8_sanitize.h"
 
 /* Formatting renders the whole document at once; unformatted output streams without a limit. */
@@ -54,7 +55,9 @@ static int print_formatted(int fd, const char *name)
     }
     /* A preset's own tint marks its model's replies, and this document is not one. */
     theme_tint_ignore_preset();
-    md_print(stdout, text, len, md_cols());
+    /* A pipe has no edge to keep a column clear of, so its width is the setting alone. */
+    int width = isatty(STDOUT_FILENO) ? md_cols() : display_width();
+    md_print(stdout, text, len, width);
     free(text);
     return 0;
 }
@@ -98,7 +101,8 @@ static int copy_through(int fd, const char *name, int to_terminal)
     }
 }
 
-/* Whether the input is the very file stdout appends to, which copying would never finish. */
+/* Whether the input is the very file stdout writes to, which copying would never finish and
+ * formatting would overwrite. */
 static int input_is_output(int fd)
 {
     struct stat input, output;
@@ -106,7 +110,7 @@ static int input_is_output(int fd)
            input.st_dev == output.st_dev && input.st_ino == output.st_ino;
 }
 
-int md_cli_run(const char *path)
+int md_cli_run(const char *path, int always)
 {
     if (path && strcmp(path, "-") == 0)
         path = NULL;
@@ -116,11 +120,11 @@ int md_cli_run(const char *path)
         return 1;
 
     int status;
-    if (md_stdout_formatted()) {
-        status = print_formatted(fd, name);
-    } else if (input_is_output(fd)) {
+    if (input_is_output(fd)) {
         hax_err("%s is also the output", name);
         status = 1;
+    } else if (always || md_stdout_formatted()) {
+        status = print_formatted(fd, name);
     } else {
         status = copy_through(fd, name, isatty(STDOUT_FILENO));
     }

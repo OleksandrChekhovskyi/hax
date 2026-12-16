@@ -199,8 +199,18 @@ static void test_parse_md_takes_one_file_and_no_other_option(void)
 
     char *from_stdin[] = {"hax", "--md", NULL};
     EXPECT(cli_parse(2, from_stdin, &options) == CLI_PARSE_OK);
-    EXPECT(options.md == 1);
+    EXPECT(options.md == CLI_MD_AUTO);
     EXPECT(options.md_path == NULL);
+
+    char *auto_mode[] = {"hax", "--md=auto", NULL};
+    EXPECT(cli_parse(2, auto_mode, &options) == CLI_PARSE_OK);
+    EXPECT(options.md == CLI_MD_AUTO);
+    char *always[] = {"hax", "--md=always", "README.md", NULL};
+    EXPECT(cli_parse(3, always, &options) == CLI_PARSE_OK);
+    EXPECT(options.md == CLI_MD_ALWAYS);
+    EXPECT_STR_EQ(options.md_path, "README.md");
+    char *unknown_mode[] = {"hax", "--md=never", NULL};
+    EXPECT(cli_parse(2, unknown_mode, &options) == CLI_PARSE_ERROR);
 
     char *from_file[] = {"hax", "--md", "README.md", NULL};
     EXPECT(cli_parse(3, from_file, &options) == CLI_PARSE_OK);
