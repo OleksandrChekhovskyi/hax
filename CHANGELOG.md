@@ -46,6 +46,8 @@ notes (see [docs/releasing.md](docs/releasing.md)).
   `hax -p` run as a subagent. Minified files and other very long lines are still cut short.
 - `hax -p` shows its answer as formatted Markdown when stdout is a terminal, as the REPL does.
   Piped or redirected output stays unformatted, and the `markdown` setting turns formatting off.
+- `hax -p` prints the session id on its own line below the banner, so the banner no longer wraps
+  on common terminal widths with long model names.
 
 ### Fixed
 

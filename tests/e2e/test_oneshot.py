@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import select
 import signal
 import subprocess
@@ -39,13 +40,16 @@ def test_text_and_banner() -> None:
     harness.expect(result.returncode == 0, "exit status is 0", result)
     harness.expect("Hello from mock" in result.stdout, "scripted text reaches stdout", result)
 
-    banner = result.stderr.splitlines()[0]
+    banner, session_line, separator = result.stderr.splitlines()[:3]
     harness.expect("mock-model" in banner, "start banner names the model on stderr", result)
-    # Announced before the run, so a run killed outright is still resumable.
-    _, separator, session_id = banner.rpartition(" · session ")
+    # Announced before the run, so a run killed outright is still resumable. The id has a line of
+    # its own, keeping the first one short enough for common terminal widths.
     harness.expect(
-        bool(separator and session_id.strip()), "start banner names the session id", result
+        re.fullmatch(r"session [0-9a-f-]{36}", session_line) is not None,
+        "the session id follows on its own line",
+        result,
     )
+    harness.expect(separator == "", "a blank line ends the banner", result)
 
 
 def run_on_dumb_terminal(args: list[str], mock_script: str) -> tuple[int, str]:
@@ -138,18 +142,22 @@ def test_banner_precedes_model_metadata() -> None:
         proc = harness.spawn_hax(["-p", "go"], "", home, workdir, extra_env=env)
         assert proc.stderr is not None
         banner = proc.stderr.readline()
+        session_line = proc.stderr.readline()
         listings_before_banner = listing.listings_served
         sessions_before_metadata = list(home.rglob("*.jsonl"))
         listing.release.set()
         out, err = proc.communicate(timeout=20)
-        result = harness.spawned_result(proc, out, banner + err, workdir)
+        result = harness.spawned_result(proc, out, banner + session_line + err, workdir)
         harness.expect(listings_before_banner == 0, "the banner precedes the model listing", result)
+        harness.expect(
+            session_line.startswith("session "),
+            "the session id precedes the model listing",
+            result,
+        )
         harness.expect(
             not sessions_before_metadata, "the session file waits for the first request", result
         )
-        harness.expect(
-            " · m · xhigh · session " in banner, "the banner names startup effort", result
-        )
+        harness.expect(banner.endswith(" · m · xhigh\n"), "the banner names startup effort", result)
         harness.expect(
             "hax: effort xhigh → high\n" in err, "the narrowed effort is announced", result
         )

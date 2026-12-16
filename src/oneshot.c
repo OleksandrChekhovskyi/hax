@@ -308,13 +308,15 @@ static void print_start_banner(const struct oneshot_state *state, const struct h
         fprintf(stderr, " (auto-selected)");
     else if (options->resume_path)
         fprintf(stderr, " (resumed)");
+    fprintf(stderr, "%s\n", tty ? ANSI_RESET : "");
 
     /* A fresh session's file appears only with the prompt, once the model's metadata settles;
-     * a run stopped before then has nothing to resume. */
+     * a run stopped before then has nothing to resume. The id gets its own line, since it would
+     * push the first one past common terminal widths and a reader can find it there by prefix. */
     const char *session_id = session_log_id(state->session_log);
     if (session_id)
-        fprintf(stderr, " · session %s", session_id);
-    fprintf(stderr, "%s\n\n", tty ? ANSI_RESET : "");
+        fprintf(stderr, "%ssession %s%s\n", tty ? ANSI_DIM : "", session_id, tty ? ANSI_RESET : "");
+    fputc('\n', stderr);
 }
 
 /* The renderer rewraps words by moving the cursor back over what it wrote, which erases the wrong
