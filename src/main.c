@@ -10,6 +10,7 @@
 #include "cli.h"
 #include "config.h"
 #include "diag.h"
+#include "md_cli.h"
 #include "oneshot.h"
 #include "provider.h"
 #include "select.h"
@@ -199,8 +200,14 @@ int main(int argc, char **argv)
         result = 0;
         goto cleanup_config;
     }
+    if (parse_result == CLI_PARSE_ERROR)
+        goto cleanup_config;
+    if (options.md) {
+        result = md_cli_run(options.md_path);
+        goto cleanup_config;
+    }
     /* A usage report spawns nothing, so the recursion cap does not apply. */
-    if (parse_result == CLI_PARSE_ERROR || (!options.usage && cli_check_subagent_depth() != 0))
+    if (!options.usage && cli_check_subagent_depth() != 0)
         goto cleanup_config;
     if (cli_read_prompt(&options, argc, argv, STDIN_FILENO, isatty(STDIN_FILENO),
                         CLI_INPUT_GRACE_MS, &prompt) != 0)

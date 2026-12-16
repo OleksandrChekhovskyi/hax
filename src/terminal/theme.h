@@ -41,6 +41,10 @@ int theme_tint_set(const char *name);
  * resolution of the same invalid value does not repeat its warning. */
 void theme_init(void);
 
+/* Apply the tint setting, ignoring an active preset's own tint, for output that is not a model's.
+ * An invalid value falls back as in theme_init(). */
+void theme_tint_ignore_preset(void);
+
 const char *theme_name(void);
 const char *theme_tint_name(void);
 

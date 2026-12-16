@@ -368,6 +368,39 @@ static void test_preset_tint_precedence(void)
     EXPECT(config_load(NULL) == 0);
 }
 
+static void test_tint_ignore_preset(void)
+{
+    clear_theme_env();
+    config_set_override("theme", "dark");
+    config_set_override("tint", NULL);
+    EXPECT(config_load(
+               "{\"presets\": {\"review\": {\"provider\": \"mock\", \"tint\": \"rose\"}}}") == 0);
+    config_set_override("preset", "review");
+
+    theme_tint_ignore_preset();
+    EXPECT_STR_EQ(theme_tint_name(), "teal");
+
+    setenv("HAX_TINT", "sage", 1);
+    theme_tint_ignore_preset();
+    EXPECT_STR_EQ(theme_tint_name(), "sage");
+    /* Model output still wears the preset's tint. */
+    theme_init();
+    EXPECT_STR_EQ(theme_tint_name(), "rose");
+
+    /* The preset no longer masks an invalid setting, so it is reported; the value must be unique
+     * within the test binary, as warnings are deduplicated process-wide. */
+    setenv("HAX_TINT", "vermilion", 1);
+    unsigned long diagnostics_before = hax_diag_sequence();
+    theme_tint_ignore_preset();
+    EXPECT_STR_EQ(theme_tint_name(), "teal");
+    EXPECT(hax_diag_sequence() == diagnostics_before + 1);
+    unsetenv("HAX_TINT");
+
+    config_set_override("preset", NULL);
+    config_set_override("theme", NULL);
+    EXPECT(config_load(NULL) == 0);
+}
+
 /* Warning deduplication is process-wide, so this value must be unique within the test binary. */
 static void test_masked_invalid_tint_warning(void)
 {
@@ -412,6 +445,7 @@ int main(void)
     test_background_autodetection();
     test_config_resolution();
     test_preset_tint_precedence();
+    test_tint_ignore_preset();
     test_masked_invalid_tint_warning();
     T_REPORT();
 }

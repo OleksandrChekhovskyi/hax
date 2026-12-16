@@ -17,6 +17,8 @@ notes (see [docs/releasing.md](docs/releasing.md)).
   report fails.
 - `hax -p` accepts piped input alongside a prompt and adds it as context, as in
   `gh pr diff 123 | hax -p "any issues?"`.
+- `hax --md [FILE]` prints Markdown formatted on a terminal, as the REPL does, and unchanged when
+  piped, so tools can pass their Markdown output through it.
 
 ### Changed
 

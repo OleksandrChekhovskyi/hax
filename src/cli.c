@@ -65,6 +65,9 @@ static const struct help_option {
     {"--usage",
      "Show account usage and exit: for the provider --provider or --preset selects, or else for "
      "every provider with credentials that reports usage."},
+    {"--md [FILE]",
+     "Print a Markdown file, or piped stdin, and exit: formatted as in the REPL on a terminal, "
+     "unchanged when piped or redirected."},
     {"-h, --help", "Show this help and exit."},
     {"-v, --version", "Show version and exit."},
 };
@@ -169,6 +172,7 @@ enum cli_parse_result cli_parse(int argc, char **argv, struct cli_options *optio
         OPT_NO_SESSION,
         OPT_JSON,
         OPT_USAGE,
+        OPT_MD,
     };
     static const struct option long_options[] = {
         {"help", no_argument, NULL, 'h'},
@@ -185,6 +189,7 @@ enum cli_parse_result cli_parse(int argc, char **argv, struct cli_options *optio
         {"effort", required_argument, NULL, OPT_EFFORT},
         {"preset", required_argument, NULL, OPT_PRESET},
         {"usage", no_argument, NULL, OPT_USAGE},
+        {"md", no_argument, NULL, OPT_MD},
         {NULL, 0, NULL, 0},
     };
 
@@ -251,6 +256,9 @@ enum cli_parse_result cli_parse(int argc, char **argv, struct cli_options *optio
         case OPT_USAGE:
             options->usage = 1;
             break;
+        case OPT_MD:
+            options->md = 1;
+            break;
         case '?':
             fprintf(stderr, "Try 'hax --help' for usage.\n");
             return CLI_PARSE_ERROR;
@@ -260,6 +268,24 @@ enum cli_parse_result cli_parse(int argc, char **argv, struct cli_options *optio
     }
 
     optind += skipped;
+
+    if (options->md) {
+        if (options->one_shot || options->resume_mode != CLI_RESUME_NONE ||
+            options->agent_options.raw || options->bare || options->no_session || options->usage ||
+            options->selection.provider || options->selection.model || options->selection.effort ||
+            options->selection.preset) {
+            hax_err("--md combines with no other option");
+            return CLI_PARSE_ERROR;
+        }
+        /* The first word names the file even when it also names a preset. */
+        int file_count = (preset ? 1 : 0) + (argc - optind);
+        if (file_count > 1) {
+            hax_err("--md takes at most one file");
+            return CLI_PARSE_ERROR;
+        }
+        options->md_path = preset ? preset : optind < argc ? argv[optind] : NULL;
+        return CLI_PARSE_OK;
+    }
 
     if (saw_continue && saw_resume) {
         hax_err("use only one of --continue / --resume");

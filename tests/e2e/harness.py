@@ -27,6 +27,7 @@ import http.server
 import json
 import os
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -169,6 +170,45 @@ def spawned_result(proc: subprocess.Popen[str], stdout: str, stderr: str, workdi
     """Package a finished spawn_hax() run so expect() can dump it on failure."""
     completed = subprocess.CompletedProcess(proc.args, proc.returncode, stdout, stderr)
     return Result(completed, workdir)
+
+
+def run_on_dumb_terminal(
+    args: list[str], mock_script: str, home: Path | None = None, workdir: Path | None = None
+) -> tuple[int, str]:
+    """Run hax with stdout on a pseudo-terminal whose TERM is dumb, returning its exit status and
+    what it printed there. tmux sets its own TERM in a pane, so this cannot use Terminal."""
+    if home is None or workdir is None:
+        home, workdir = make_home()
+    controller, terminal = os.openpty()
+    proc = subprocess.Popen(
+        [str(hax_binary()), *args],
+        cwd=workdir,
+        env=mock_env(home, mock_script, {"TERM": "dumb"}),
+        stdin=subprocess.DEVNULL,
+        stdout=terminal,
+        stderr=subprocess.DEVNULL,
+    )
+    # The terminal side stays open here until hax exits: macOS discards output still unread when
+    # the last descriptor for it closes, which a quick run would race.
+    output = bytearray()
+    deadline = time.monotonic() + 20
+    try:
+        while True:
+            exited = proc.poll() is not None
+            if select.select([controller], [], [], 0 if exited else 0.05)[0]:
+                output += os.read(controller, 4096)
+            elif exited:
+                break
+            elif time.monotonic() > deadline:
+                proc.kill()
+                proc.wait()
+                expect(False, "hax exits within the deadline")
+    finally:
+        os.close(terminal)
+        os.close(controller)
+    status = proc.returncode
+    # The terminal's output processing turns each newline into CRLF.
+    return status, output.decode().replace("\r\n", "\n")
 
 
 class ModelListing:

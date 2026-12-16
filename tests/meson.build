@@ -99,6 +99,7 @@ test_sources = [
     'render/test_markdown_scan.c',
     'render/test_markdown_table.c',
     'render/test_markdown_wrap.c',
+    'render/test_md_print.c',
     'render/test_progress.c',
     'render/test_render_ctx.c',
     'render/test_spinner.c',
@@ -201,6 +202,7 @@ custom_target('symbol_overrides',
 # binary through the mock provider (see e2e/harness.py). Names mirror the C tests:
 # e2e/test_oneshot.py registers as e2e/oneshot, so `meson test 'e2e/*'` selects the group.
 e2e_scenarios = [
+    'md',
     'oneshot',
     'repl_compact',
     'repl_complete',

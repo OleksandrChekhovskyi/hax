@@ -33,6 +33,7 @@
 #include "render/disp.h"
 #include "render/footer.h"
 #include "render/markdown.h"
+#include "render/md_print.h"
 #include "render/render_ctx.h"
 #include "system/clock.h"
 #include "system/fs.h"
@@ -73,14 +74,6 @@ static void md_emit_to_disp(const char *bytes, size_t byte_count, int is_raw, vo
         disp_write(disp, bytes, byte_count);
 }
 
-static int markdown_enabled(void)
-{
-    /* Cursor-addressed Markdown must never leak into piped output. */
-    if (!isatty(fileno(stdout)))
-        return 0;
-    return config_bool("markdown");
-}
-
 static int reasoning_visible(void)
 {
     return config_bool("show_reasoning");
@@ -96,7 +89,7 @@ void agent_display_refresh(struct agent_state *state)
         md_free(render->md);
         render->md = NULL;
     }
-    if (markdown_enabled())
+    if (md_stdout_formatted())
         render->md = md_new(md_emit_to_disp, &render->disp, md_cols());
 }
 
@@ -358,7 +351,7 @@ static void show_history_cb(void *user)
     if (!memory_stream)
         return;
     render.disp.sink = memory_stream;
-    if (markdown_enabled())
+    if (md_stdout_formatted())
         render.md = md_new(md_emit_to_disp, &render.disp, md_cols());
 
     banner_identity(memory_stream, state->provider, session);
@@ -1106,7 +1099,7 @@ int agent_run(struct provider **provider_io, const struct hax_opts *options)
     render.footer = footer_new("working...");
     footer_attach(render.footer, &render.disp);
     footer_set_label_override(render.footer, pause_label, NULL);
-    render.md = markdown_enabled() ? md_new(md_emit_to_disp, &render.disp, md_cols()) : NULL;
+    render.md = md_stdout_formatted() ? md_new(md_emit_to_disp, &render.disp, md_cols()) : NULL;
     /* Transcript logging is optional; its API is NULL-safe. */
     struct transcript_log *transcript =
         transcript_log_open(session.system_prompt, session.tools, session.n_tools);

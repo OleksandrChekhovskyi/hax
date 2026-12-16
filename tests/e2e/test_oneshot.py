@@ -4,11 +4,8 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import select
 import signal
-import subprocess
 import time
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -52,53 +49,11 @@ def test_text_and_banner() -> None:
     harness.expect(separator == "", "a blank line ends the banner", result)
 
 
-def run_on_dumb_terminal(args: list[str], mock_script: str) -> tuple[int, str]:
-    """Run hax with stdout on a pseudo-terminal whose TERM is dumb, returning its exit status and
-    what it printed there. tmux sets its own TERM in a pane, so this cannot use harness.Terminal."""
-    home, workdir = harness.make_home()
-    controller, terminal = os.openpty()
-    proc = subprocess.Popen(
-        [str(harness.hax_binary()), *args],
-        cwd=workdir,
-        env=harness.mock_env(home, mock_script, {"TERM": "dumb"}),
-        stdin=subprocess.DEVNULL,
-        stdout=terminal,
-        stderr=subprocess.DEVNULL,
-    )
-    os.close(terminal)
-    output = bytearray()
-    deadline = time.monotonic() + 20
-    try:
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or not select.select([controller], [], [], remaining)[0]:
-                proc.kill()
-                proc.wait()
-                harness.expect(False, "hax closes the terminal within the deadline")
-            try:
-                chunk = os.read(controller, 4096)
-            except OSError:  # Linux reports EIO, rather than EOF, once the last writer closes
-                break
-            if not chunk:
-                break
-            output += chunk
-    finally:
-        os.close(controller)
-    status = proc.wait(timeout=20)
-    # The terminal's output processing turns each newline into CRLF.
-    return status, output.decode().replace("\r\n", "\n")
-
-
 def test_markdown_renders_only_on_a_terminal() -> None:
-    """On a terminal the answer shows as rendered Markdown, wrapped to the display width without
-    losing text where the terminal draws an emoji wider than expected or the model's text carries
-    its own escape sequences, which are dropped. A pipe gets the model's text unformatted, for
-    scripts to consume, and so does a dumb terminal."""
-    family = "\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466"
+    """On a terminal the answer shows as rendered Markdown, wrapped to the display width. A pipe
+    gets the model's text unformatted, for scripts to consume, and so does a dumb terminal."""
     answer = (
         "## Summary\n\nThe **cap** keeps `whole` paragraphs that run past a single line.\n\n"
-        f"1234567890 1234567890 12345678 {family} ok\n\n"
-        "1234567890 1234567890 \x1b[31m12345\x1b[0m 1234567\n\n"
         "- item\n\n```\nraw *text*\n```\n"
     )
     script = "text " + answer.replace("\n", "\\n") + "\nend-turn\n"
@@ -113,11 +68,6 @@ def test_markdown_renders_only_on_a_terminal() -> None:
         The cap keeps whole paragraphs that run
         past a single line.
 
-        1234567890 1234567890 12345678
-        {*} ok
-
-        1234567890 1234567890 12345 1234567
-
         • item
 
         raw *text*
@@ -127,7 +77,7 @@ def test_markdown_renders_only_on_a_terminal() -> None:
     result = harness.run_oneshot("go", script)
     harness.expect(result.stdout == answer, "piped stdout is the answer as written", result)
 
-    status, printed = run_on_dumb_terminal(["-p", "go"], script)
+    status, printed = harness.run_on_dumb_terminal(["-p", "go"], script)
     harness.expect(status == 0, "the dumb-terminal run exits 0")
     harness.expect(printed == answer, f"a dumb terminal gets the answer as written: {printed!r}")
 

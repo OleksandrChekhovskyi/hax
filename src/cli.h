@@ -38,7 +38,9 @@ struct cli_options {
     int one_shot;
     int bare;
     int no_session;
-    int usage; /* print account usage instead of starting a conversation */
+    int usage;           /* print account usage instead of starting a conversation */
+    int md;              /* print Markdown instead of starting a conversation */
+    const char *md_path; /* borrowed argv value; NULL reads stdin */
 };
 
 /* Parse and validate argv, initializing `options`. A first argument naming a defined preset is

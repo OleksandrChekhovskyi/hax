@@ -310,10 +310,20 @@ static const char *configured_tint(void)
     return (tint && *tint) ? tint : "teal";
 }
 
+static void apply_tint(const char *tint)
+{
+    static char *last_invalid_tint;
+
+    if (theme_tint_set(tint) != 0) {
+        theme_tint_set("teal");
+        if (invalid_value_changed(&last_invalid_tint, tint))
+            hax_warn("unknown tint '%s' (expected teal, violet, rose, or sage)", tint);
+    }
+}
+
 void theme_init(void)
 {
     static char *last_invalid_theme;
-    static char *last_invalid_tint;
 
     const char *theme = config_str("theme");
     if (!theme)
@@ -324,10 +334,11 @@ void theme_init(void)
             hax_warn("unknown theme '%s' (expected auto, dark, light, ansi, or off)", theme);
     }
 
-    const char *tint = configured_tint();
-    if (theme_tint_set(tint) != 0) {
-        theme_tint_set("teal");
-        if (invalid_value_changed(&last_invalid_tint, tint))
-            hax_warn("unknown tint '%s' (expected teal, violet, rose, or sage)", tint);
-    }
+    apply_tint(configured_tint());
+}
+
+void theme_tint_ignore_preset(void)
+{
+    const char *tint = config_str("tint");
+    apply_tint(tint && *tint ? tint : "teal");
 }
