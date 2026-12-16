@@ -6,8 +6,10 @@
 
 /* Tool-result limits applied before output is sent to the model. */
 size_t output_cap_bytes(void);
-#define OUTPUT_CAP_LINES      2000
-#define OUTPUT_CAP_LINE_WIDTH 500
+#define OUTPUT_CAP_LINES 2000
+/* Bytes kept per line: room for an unwrapped prose paragraph, while a minified or generated line
+ * cannot fill the whole result on its own. */
+#define OUTPUT_CAP_LINE_WIDTH 4096
 /* A truncated result keeps 1/OUTPUT_CAP_HEAD_DIVISOR of its budget from its start, for the
  * continuation point or a first error, and the rest from its end, where results, errors, and exit
  * status land. */

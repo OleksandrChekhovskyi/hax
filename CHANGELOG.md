@@ -41,6 +41,9 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 - `/session`, and a message sent right after resuming or switching models, show a spinner while
   they wait for the model's details. Esc cancels the wait, as in `/model`, and an unsent message
   returns to the editor.
+- The `bash` and `read` tools keep up to 4 KiB of each output line instead of 500 bytes, so the
+  model sees whole paragraphs of Markdown written one paragraph per line, including answers from
+  `hax -p` run as a subagent. Minified files and other very long lines are still cut short.
 
 ### Fixed
 

@@ -74,6 +74,19 @@ static void test_cap_lines_long_line_no_trailing_newline(void)
     free(out);
 }
 
+static void test_line_width_keeps_long_paragraph(void)
+{
+    /* Unwrapped Markdown paragraphs commonly run past 1 KiB. */
+    char paragraph[2048];
+    for (size_t i = 0; i < sizeof(paragraph); i++)
+        paragraph[i] = i % 8 == 7 ? ' ' : 'w';
+    paragraph[sizeof(paragraph) - 1] = '\n';
+    size_t n = 0;
+    char *out = cap_line_lengths(paragraph, sizeof(paragraph), OUTPUT_CAP_LINE_WIDTH, &n);
+    EXPECT_MEM_EQ(out, n, paragraph, sizeof(paragraph));
+    free(out);
+}
+
 static void test_whole_lines_head(void)
 {
     size_t lines = 99;
@@ -112,6 +125,7 @@ int main(void)
     test_cap_lines_truncates_long_line();
     test_cap_lines_preserves_short_neighbors();
     test_cap_lines_long_line_no_trailing_newline();
+    test_line_width_keeps_long_paragraph();
     test_whole_lines_head();
     test_whole_lines_tail();
 

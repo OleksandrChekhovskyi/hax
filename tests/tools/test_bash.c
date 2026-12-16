@@ -18,6 +18,7 @@
 #include "terminal/interrupt.h"
 #include "tools/bash_env.h"
 #include "tools/bash_fixtures.h"
+#include "tools/output_cap.h"
 
 static char *call_bash(const char *escaped_command)
 {
@@ -496,8 +497,8 @@ static void test_bash_single_line_over_cap_keeps_body(void)
     EXPECT(strstr(out, "saved to ") != NULL);
     /* Body must contain the line content, not just the marker. */
     EXPECT(strstr(out, "xxxx") != NULL);
-    /* Per-line cap (500) means the kept line is far smaller than the 60 KiB original. */
-    EXPECT(strlen(out) < 4 * 1024);
+    /* The per-line cap keeps the line far smaller than the 60 KiB original. */
+    EXPECT(strlen(out) < OUTPUT_CAP_LINE_WIDTH + 1024);
     free(out);
 }
 
@@ -632,9 +633,9 @@ static void test_bash_short_output_no_elision(void)
 
 static void test_bash_caps_long_line(void)
 {
-    char *out = call_bash_long_line(5000);
+    char *out = call_bash_long_line(OUTPUT_CAP_LINE_WIDTH + 2000);
     EXPECT(strstr(out, "bytes elided") != NULL);
-    EXPECT(strlen(out) < 2500);
+    EXPECT(strlen(out) < OUTPUT_CAP_LINE_WIDTH + 100);
     free(out);
 }
 

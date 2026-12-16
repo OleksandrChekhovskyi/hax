@@ -269,7 +269,7 @@ static void test_read_first_line_larger_than_cap(void)
 
     char *args = xasprintf("{\"path\":\"%s\",\"offset\":1,\"limit\":1}", path);
     char *out = call_read(args);
-    EXPECT(strlen(out) < 1000);
+    EXPECT(strlen(out) < OUTPUT_CAP_LINE_WIDTH + 200);
     EXPECT(strstr(out, "bytes elided") != NULL);
     free(out);
     free(args);
@@ -291,8 +291,7 @@ static void test_read_no_false_marker_when_under_cap(void)
     size_t line_len = 256;
     size_t total = lines * line_len;
     char *doc = xmalloc(total);
-    /* Line content fits the per-line width cap (500). Each line is 255
-     * 'q' bytes followed by a '\n'. */
+    /* Each line is 255 'q' bytes followed by a '\n', within the per-line cap. */
     for (size_t i = 0; i < lines; i++) {
         memset(doc + i * line_len, 'q', line_len - 1);
         doc[i * line_len + line_len - 1] = '\n';
@@ -358,7 +357,7 @@ static void test_read_caps_long_line(void)
     struct buf b;
     buf_init(&b);
     buf_append_str(&b, "short before\n");
-    char filler[3000];
+    char filler[OUTPUT_CAP_LINE_WIDTH + 1000];
     memset(filler, 'x', sizeof(filler));
     buf_append(&b, filler, sizeof(filler));
     buf_append_str(&b, "\nshort after\n");
@@ -369,7 +368,7 @@ static void test_read_caps_long_line(void)
     EXPECT(strstr(out, "short before\n") != NULL);
     EXPECT(strstr(out, "short after\n") != NULL);
     EXPECT(strstr(out, "bytes elided") != NULL);
-    EXPECT(strlen(out) < 700);
+    EXPECT(strlen(out) < OUTPUT_CAP_LINE_WIDTH + 200);
     free(out);
     free(args);
 
