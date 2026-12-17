@@ -148,6 +148,7 @@ sources = files(
     'src/render/disp.c',
     'src/render/footer.c',
     'src/render/markdown.c',
+    'src/render/markdown_link.c',
     'src/render/markdown_scan.c',
     'src/render/markdown_table.c',
     'src/render/markdown_wrap.c',

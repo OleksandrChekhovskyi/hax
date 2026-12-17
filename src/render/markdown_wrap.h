@@ -50,6 +50,8 @@ struct md_wrap_context {
     int in_italic;
     int in_inline_code;
     int in_link;
+    /* Dim runs hold no break-space, so a snapshot never needs it. */
+    int in_dim;
 };
 
 /* Reset for a new stream while retaining allocated buffers. */

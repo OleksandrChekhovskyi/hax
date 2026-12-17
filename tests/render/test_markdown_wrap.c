@@ -9,6 +9,7 @@
 #include "terminal/ansi.h"
 
 #define BLD    ANSI_BOLD
+#define DIM    ANSI_DIM
 #define OFF    ANSI_BOLD_OFF
 #define ERASE  ANSI_ERASE_LINE
 #define CUB(n) "\x1b[" #n "D"
@@ -287,6 +288,29 @@ static void test_replay_restores_heading_after_closer(void)
     teardown(&w, &c);
 }
 
+static void test_replay_ends_dim(void)
+{
+    struct md_wrap w;
+    struct md_wrap_context ctx;
+    struct capture c;
+    setup(&w, &ctx, &c, 8);
+
+    /* The dim run moves with the word but must not dim the text replayed before it; its closer
+     * also ends the enclosing bold, which comes back. */
+    emit_raw(&w, &ctx, BLD);
+    ctx.in_bold = 1;
+    emit_text(&w, &ctx, "foo bar");
+    emit_raw(&w, &ctx, DIM);
+    ctx.in_dim = 1;
+    emit_text(&w, &ctx, "](");
+    md_wrap_flush(&w, &ctx);
+
+    EXPECT_STR_EQ(buf_string(&c.wire),
+                  BLD "foo bar" DIM "]" CUB(5) ERASE "\n" OFF BLD "bar" DIM "](");
+
+    teardown(&w, &c);
+}
+
 int main(void)
 {
     locale_init_utf8();
@@ -302,6 +326,7 @@ int main(void)
     test_list_marker_sets_hanging_indent();
     test_replay_restores_style_snapshot();
     test_replay_restores_heading_after_closer();
+    test_replay_ends_dim();
 
     T_REPORT();
 }

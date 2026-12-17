@@ -13,15 +13,16 @@
 
 /* Building blocks for expected output. The SGR macros alias terminal/ansi.h; the rest are content
  * glyphs the renderer emits. */
-#define DIM      ANSI_DIM                /* \x1b[2m */
-#define OFF      ANSI_BOLD_OFF           /* \x1b[22m — SGR 22 closes bold AND dim */
-#define BLD      ANSI_BOLD               /* \x1b[1m */
-#define ITAL     ANSI_ITALIC             /* \x1b[3m */
-#define ITAL_OFF ANSI_ITALIC_OFF         /* \x1b[23m */
-#define CODE     ANSI_CYAN               /* \x1b[36m — inline code span */
-#define CODE_OFF ANSI_FG_DEFAULT         /* \x1b[39m */
-#define LNK      ANSI_UNDERLINE          /* \x1b[4m — bare URL (ansi theme) */
-#define LNK_OFF  ANSI_UNDERLINE_OFF      /* \x1b[24m */
+#define DIM      ANSI_DIM           /* \x1b[2m */
+#define OFF      ANSI_BOLD_OFF      /* \x1b[22m — SGR 22 closes bold AND dim */
+#define BLD      ANSI_BOLD          /* \x1b[1m */
+#define ITAL     ANSI_ITALIC        /* \x1b[3m */
+#define ITAL_OFF ANSI_ITALIC_OFF    /* \x1b[23m */
+#define CODE     ANSI_CYAN          /* \x1b[36m — inline code span */
+#define CODE_OFF ANSI_FG_DEFAULT    /* \x1b[39m */
+#define LNK      ANSI_UNDERLINE     /* \x1b[4m — bare URL (ansi theme) */
+#define LNK_OFF  ANSI_UNDERLINE_OFF /* \x1b[24m */
+#define URL(u)   LNK ANSI_HYPERLINK_OPEN u ANSI_STRING_TERMINATOR u ANSI_HYPERLINK_END LNK_OFF
 #define ERASE    ANSI_ERASE_LINE         /* \x1b[K */
 #define CUB(n)   "\x1b[" #n "D"          /* cursor back n columns (retro-wrap) */
 #define BUL      DIM "\xe2\x80\xa2 " OFF /* dim "• " bullet */
@@ -1257,7 +1258,7 @@ static void test_backslash_before_newline_is_hard_break(void)
 static void test_backslash_after_url_is_hard_break(void)
 {
     char *got = render_one("see https://example.com\\\nnext");
-    EXPECT_STR_EQ(got, "see " LNK "https://example.com" LNK_OFF "\nnext");
+    EXPECT_STR_EQ(got, "see " URL("https://example.com") "\nnext");
     free(got);
 }
 
@@ -2687,80 +2688,79 @@ static void test_table_reflow_value_keeps_bold_across_wrap(void)
 static void test_link_bare_url_styled(void)
 {
     char *got = render_one("see https://example.com now");
-    EXPECT_STR_EQ(got, "see " LNK "https://example.com" LNK_OFF " now");
+    EXPECT_STR_EQ(got, "see " URL("https://example.com") " now");
     free(got);
 }
 
 static void test_link_http_scheme(void)
 {
     char *got = render_one("http://example.org");
-    EXPECT_STR_EQ(got, LNK "http://example.org" LNK_OFF);
+    EXPECT_STR_EQ(got, URL("http://example.org"));
     free(got);
 }
 
 static void test_link_ends_at_eof(void)
 {
     char *got = render_one("go https://example.com");
-    EXPECT_STR_EQ(got, "go " LNK "https://example.com" LNK_OFF);
+    EXPECT_STR_EQ(got, "go " URL("https://example.com"));
     free(got);
 }
 
 static void test_link_trailing_punctuation_stays_prose(void)
 {
     char *got = render_one("read https://example.com/docs.");
-    EXPECT_STR_EQ(got, "read " LNK "https://example.com/docs" LNK_OFF ".");
+    EXPECT_STR_EQ(got, "read " URL("https://example.com/docs") ".");
     free(got);
 }
 
 static void test_link_balanced_paren_kept_wrapping_paren_trimmed(void)
 {
     char *got = render_one("(https://en.wikipedia.org/wiki/Foo_(bar))");
-    EXPECT_STR_EQ(got, "(" LNK "https://en.wikipedia.org/wiki/Foo_(bar)" LNK_OFF ")");
+    EXPECT_STR_EQ(got, "(" URL("https://en.wikipedia.org/wiki/Foo_(bar)") ")");
     free(got);
 }
 
 static void test_link_scheme_case_insensitive(void)
 {
     char *got = render_one("see HTTPS://EXAMPLE.COM/Path or Http://x.org");
-    EXPECT_STR_EQ(got,
-                  "see " LNK "HTTPS://EXAMPLE.COM/Path" LNK_OFF " or " LNK "Http://x.org" LNK_OFF);
+    EXPECT_STR_EQ(got, "see " URL("HTTPS://EXAMPLE.COM/Path") " or " URL("Http://x.org"));
     free(got);
 }
 
 static void test_link_balanced_brackets_kept_wrapping_brackets_trimmed(void)
 {
     char *got = render_one("[https://example.com] then https://x.com/a[0] then http://[::1]:8/x");
-    EXPECT_STR_EQ(got, "[" LNK "https://example.com" LNK_OFF "] then " LNK
-                       "https://x.com/a[0]" LNK_OFF " then " LNK "http://[::1]:8/x" LNK_OFF);
+    EXPECT_STR_EQ(got, "[" URL("https://example.com") "] then " URL(
+                           "https://x.com/a[0]") " then " URL("http://[::1]:8/x"));
     free(got);
 }
 
 static void test_link_balanced_braces_kept_wrapping_braces_trimmed(void)
 {
     char *got = render_one("{https://example.com} vs https://api.example.com/users/{id}");
-    EXPECT_STR_EQ(got, "{" LNK "https://example.com" LNK_OFF "} vs " LNK
-                       "https://api.example.com/users/{id}" LNK_OFF);
+    EXPECT_STR_EQ(got,
+                  "{" URL("https://example.com") "} vs " URL("https://api.example.com/users/{id}"));
     free(got);
 }
 
 static void test_link_stops_at_backtick(void)
 {
     char *got = render_one("https://example.com`code`");
-    EXPECT_STR_EQ(got, LNK "https://example.com" LNK_OFF CODE "code" CODE_OFF);
+    EXPECT_STR_EQ(got, URL("https://example.com") CODE "code" CODE_OFF);
     free(got);
 }
 
 static void test_link_underscores_are_not_emphasis(void)
 {
     char *got = render_one("https://x.com/a_b_c ok");
-    EXPECT_STR_EQ(got, LNK "https://x.com/a_b_c" LNK_OFF " ok");
+    EXPECT_STR_EQ(got, URL("https://x.com/a_b_c") " ok");
     free(got);
 }
 
 static void test_link_inside_bold(void)
 {
     char *got = render_one("**see https://x.com**");
-    EXPECT_STR_EQ(got, BLD "see " LNK "https://x.com" LNK_OFF OFF);
+    EXPECT_STR_EQ(got, BLD "see " URL("https://x.com") OFF);
     free(got);
 }
 
@@ -2771,38 +2771,162 @@ static void test_link_scheme_only_stays_prose(void)
     free(got);
 }
 
-static void test_link_markdown_syntax_left_literal(void)
+static void test_link_inline_dims_syntax(void)
 {
-    char *got = render_one("[docs](https://x.com) <https://y.org>");
-    EXPECT_STR_EQ(got, "[docs](" LNK "https://x.com" LNK_OFF ") <" LNK "https://y.org" LNK_OFF ">");
+    char *got = render_one("see [the docs](https://x.com/a) now");
+    EXPECT_STR_EQ(got, "see " DIM "[" OFF "the docs" DIM "](" OFF URL("https://x.com/a") DIM
+                  ")" OFF " now");
     free(got);
+}
+
+static void test_link_inline_label_keeps_styles(void)
+{
+    char *got = render_one("[`code` **b** a\\]b](https://w.org)");
+    EXPECT_STR_EQ(got, DIM "[" OFF CODE "code" CODE_OFF " " BLD "b" OFF " a]b" DIM
+                           "](" OFF URL("https://w.org") DIM ")" OFF);
+    free(got);
+}
+
+static void test_link_brackets_without_target_stay_literal(void)
+{
+    char *got = render_one("arr[0] and [b] c");
+    EXPECT_STR_EQ(got, "arr[0] and [b] c");
+    free(got);
+}
+
+static void test_link_file_label_naming_it_shows_reference(void)
+{
+    char *got = render_one("[docs/configuration.md](./docs/configuration.md) and "
+                           "[realtime.rs:31\xe2\x80\x93"
+                           "54](codex-rs/tui/realtime.rs)");
+    EXPECT_STR_EQ(got, CODE "docs/configuration.md" CODE_OFF " and " CODE
+                            "codex-rs/tui/realtime.rs:31\xe2\x80\x93"
+                            "54" CODE_OFF);
+    free(got);
+}
+
+static void test_link_file_descriptive_label_keeps_shape(void)
+{
+    char *got = render_one("[the guide](docs/guide.md#L3)");
+    EXPECT_STR_EQ(got,
+                  DIM "[" OFF "the guide" DIM "](" OFF CODE "docs/guide.md:3" CODE_OFF DIM ")" OFF);
+    free(got);
+}
+
+static void test_link_other_target_stays_plain(void)
+{
+    char *got = render_one("[top](#intro)");
+    EXPECT_STR_EQ(got, DIM "[" OFF "top" DIM "](" OFF "#intro" DIM ")" OFF);
+    free(got);
+}
+
+static void test_link_inline_restores_enclosing_bold(void)
+{
+    char *got = render_one("**see [x](https://y.z) ok**");
+    EXPECT_STR_EQ(got, BLD "see " DIM "[" OFF BLD "x" DIM "](" OFF BLD URL("https://y.z") DIM
+                  ")" OFF BLD " ok" OFF);
+    free(got);
+}
+
+static void test_link_inline_keeps_enclosing_italic(void)
+{
+    char *got = render_one("_a [*b*](#c) d_");
+    EXPECT_STR_EQ(got, ITAL "a " DIM "[" OFF ITAL "b" ITAL_OFF ITAL DIM "](" OFF "#c" DIM ")" OFF
+                            " d" ITAL_OFF);
+    free(got);
+}
+
+static void test_link_label_code_keeps_heading_style(void)
+{
+    char *got = render_one("# See [`c` d](#e)");
+    EXPECT(got && strstr(got, CODE "c" CODE_OFF BLD " d") != NULL);
+    free(got);
+}
+
+static void test_link_wrap_keeps_label_undimmed(void)
+{
+    char *got = render_width("see [the docs](#x)", 13);
+    EXPECT_STR_EQ(got, "see " DIM "[" OFF "the docs" DIM CUB(5) ERASE "\n" OFF "docs" DIM "](" OFF
+                                                                      "#x" DIM ")" OFF);
+    free(got);
+}
+
+static void test_link_after_em_dash_wraps_dimmed(void)
+{
+    /* The dash's owed space is the break, so the dim opener must follow it onto the next row. */
+    char *got = render_width("12345678901234567\xe2\x80\x94[guide](#top)", 20);
+    EXPECT_STR_EQ(got, "12345678901234567 " EMD " " DIM CUB(1) ERASE
+                  "\n" OFF DIM "[" OFF "guide" DIM "](" OFF "#top" DIM ")" OFF);
+    free(got);
+}
+
+static void test_link_autolink_drops_brackets(void)
+{
+    char *got = render_one("<https://y.org> a < b <b> <https://x y>");
+    EXPECT_STR_EQ(got, URL("https://y.org") " a < b <b> <" URL("https://x") " y>");
+    free(got);
+}
+
+static void test_link_non_ascii_url_has_no_hyperlink(void)
+{
+    char *got = render_one("<https://\xc3\xa9.fr>");
+    EXPECT_STR_EQ(got, LNK "https://\xc3\xa9.fr" LNK_OFF);
+    free(got);
+}
+
+static void test_link_inline_feed_split_invariant(void)
+{
+    const char *in = "see [the docs](https://x.com/a) and <https://y.org> now";
+    char *whole = render_one(in);
+    char *bytewise = render_bytewise(in, 0);
+    EXPECT_STR_EQ(bytewise, whole);
+    free(whole);
+    free(bytewise);
 }
 
 static void test_link_after_em_dash(void)
 {
     char *got = render_one("docs\xe2\x80\x94https://x.com");
-    EXPECT_STR_EQ(got, "docs " EMD " " LNK "https://x.com" LNK_OFF);
+    EXPECT_STR_EQ(got, "docs " EMD " " URL("https://x.com"));
     free(got);
 }
 
 static void test_link_in_heading(void)
 {
     char *got = render_one("# See https://x.com\nrest");
-    EXPECT_STR_EQ(got, BLD "See " LNK "https://x.com" LNK_OFF OFF "\n\nrest");
+    EXPECT_STR_EQ(got, BLD "See " URL("https://x.com") OFF "\n\nrest");
     free(got);
 }
 
 static void test_link_in_table_cell(void)
 {
     char *got = render_one("| a | b |\n|---|---|\n| https://x.com | y |\n");
-    EXPECT(got && strstr(got, LNK "https://x.com" LNK_OFF) != NULL);
+    EXPECT(got && strstr(got, URL("https://x.com")) != NULL);
+    free(got);
+
+    /* Dimmed syntax restores the header's bold. */
+    got = render_one("| [x](https://y.z) |\n|---|\n| a |\n");
+    EXPECT(got && strstr(got, DIM "[" OFF BLD "x" DIM "](" OFF BLD) != NULL);
+    free(got);
+    /* A reflowed cell ends the link with its URL, so no later wrap reopens the underline. */
+    for (int width = 20; width <= 40; width++) {
+        got = render_width("| a | b |\n|---|---|\n| see https://x.com then more words here | y |\n",
+                           width);
+        const char *url = got ? strstr(got, URL("https://x.com")) : NULL;
+        EXPECT(url && strstr(url + strlen(URL("https://x.com")), LNK) == NULL);
+        free(got);
+    }
+
+    /* An edge wrap before the URL resolves before the link opens, keeping the indent out of it. */
+    got = render_width("| a | b |\n|---|---|\n| 123456789012345 https://x.com | y |\n", 20);
+    EXPECT(got && strstr(got, "\n  " URL("https://x.com")) != NULL);
     free(got);
 }
 
 static void test_link_feed_split_invariant(void)
 {
     const char *in = "go https://example.com/x yes";
-    const char *want = "go " LNK "https://example.com/x" LNK_OFF " yes";
+    const char *want = "go " URL("https://example.com/x") " yes";
     char *split = render_split(in, 0, 6);
     EXPECT_STR_EQ(split, want);
     free(split);
@@ -2813,20 +2937,20 @@ static void test_link_feed_split_invariant(void)
 
 static void test_link_wrap_break_reopens_link(void)
 {
-    /* The retro-wrap must close the eagerly opened underline before the fresh row and replay the
-     * opener with the word. */
+    /* The retro-wrap must close the eagerly opened underline and hyperlink before the fresh row and
+     * replay the openers with the word. */
     char *got = render_width("word https://example.com", 12);
-    EXPECT_STR_EQ(got, "word " LNK "https:/" CUB(8) ERASE "\n" LNK_OFF LNK
-                                                          "https://example.com" LNK_OFF);
+    EXPECT_STR_EQ(got, "word " LNK ANSI_HYPERLINK_OPEN "https://example.com" ANSI_STRING_TERMINATOR
+                       "https:/" CUB(8) ERASE
+                  "\n" LNK_OFF ANSI_HYPERLINK_END URL("https://example.com"));
     free(got);
 }
 
-static void test_link_pending_wrap_indent_not_underlined(void)
+static void test_link_opens_after_pending_wrap(void)
 {
-    /* An edge wrap committed mid-link must suspend the underline across the newline and hanging
-     * indent. */
+    /* The underline and hyperlink must not cover the newline and hanging indent. */
     char *got = render_width("- word https://x.com", 6);
-    EXPECT_STR_EQ(got, BUL "word" LNK LNK_OFF "\n  " LNK "https://x.com" LNK_OFF);
+    EXPECT_STR_EQ(got, BUL "word\n  " URL("https://x.com"));
     free(got);
 }
 
@@ -2836,12 +2960,12 @@ static void test_link_unstyled_mode_no_escapes(void)
     buf_init(&out);
     struct md_renderer *m = md_new(capture, &out, 0);
     md_set_styled(m, 0);
-    const char *in = "see https://example.com.";
+    const char *in = "see https://example.com. [a](https://x.com) <https://y.org>";
     md_feed(m, in, strlen(in));
     md_flush(m);
     md_free(m);
     char *got = buf_steal(&out);
-    EXPECT_STR_EQ(got, "see https://example.com.");
+    EXPECT_STR_EQ(got, "see https://example.com. [a](https://x.com) https://y.org");
     free(got);
 }
 
@@ -3267,13 +3391,26 @@ int main(void)
     test_link_underscores_are_not_emphasis();
     test_link_inside_bold();
     test_link_scheme_only_stays_prose();
-    test_link_markdown_syntax_left_literal();
+    test_link_inline_dims_syntax();
+    test_link_inline_label_keeps_styles();
+    test_link_brackets_without_target_stay_literal();
+    test_link_file_label_naming_it_shows_reference();
+    test_link_file_descriptive_label_keeps_shape();
+    test_link_other_target_stays_plain();
+    test_link_inline_restores_enclosing_bold();
+    test_link_inline_keeps_enclosing_italic();
+    test_link_label_code_keeps_heading_style();
+    test_link_wrap_keeps_label_undimmed();
+    test_link_after_em_dash_wraps_dimmed();
+    test_link_autolink_drops_brackets();
+    test_link_non_ascii_url_has_no_hyperlink();
+    test_link_inline_feed_split_invariant();
     test_link_after_em_dash();
     test_link_in_heading();
     test_link_in_table_cell();
     test_link_feed_split_invariant();
     test_link_wrap_break_reopens_link();
-    test_link_pending_wrap_indent_not_underlined();
+    test_link_opens_after_pending_wrap();
     test_link_unstyled_mode_no_escapes();
 
     test_divider_is_a_short_dim_rule();

@@ -185,11 +185,13 @@ static void restore_snapshot_styles(const struct md_wrap *w, const struct md_wra
 {
     if (!ctx->styled)
         return;
+    /* SGR 22 closes dim and bold alike, so bold reopens after it. */
+    int bold_now = ctx->in_bold && !ctx->in_dim;
     const struct {
         int now, snap;
         const char *open, *close;
     } styles[] = {
-        {ctx->in_bold, w->snap_in_bold, ANSI_BOLD, ANSI_BOLD_OFF},
+        {bold_now, w->snap_in_bold, ANSI_BOLD, ANSI_BOLD_OFF},
         {ctx->in_italic, w->snap_in_italic, ANSI_ITALIC, ANSI_ITALIC_OFF},
         {ctx->in_inline_code, w->snap_in_inline_code, theme_open(THEME_CODE_INLINE),
          theme_close(THEME_CODE_INLINE)},
@@ -197,12 +199,19 @@ static void restore_snapshot_styles(const struct md_wrap *w, const struct md_wra
     };
     size_t count = sizeof(styles) / sizeof(styles[0]);
     int closed = 0;
+    if (ctx->in_dim) {
+        ctx->emit(ANSI_BOLD_OFF, strlen(ANSI_BOLD_OFF), 1, ctx->user);
+        closed = 1;
+    }
     for (size_t i = 0; i < count; i++) {
         if (styles[i].now && !styles[i].snap) {
             ctx->emit(styles[i].close, strlen(styles[i].close), 1, ctx->user);
             closed = 1;
         }
     }
+    /* Replay reopens the hyperlink with the word. */
+    if (ctx->in_link && !w->snap_in_link)
+        ctx->emit(ANSI_HYPERLINK_END, strlen(ANSI_HYPERLINK_END), 1, ctx->user);
     /* Closers can reset the heading's bold or color, so restore it before reopening spans. */
     if (closed && ctx->in_heading)
         ctx->emit(theme_open(THEME_HEADING), strlen(theme_open(THEME_HEADING)), 1, ctx->user);

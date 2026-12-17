@@ -3,14 +3,15 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 
 #include "buf.h"
 #include "xalloc.h"
+#include "render/markdown_link.h"
 #include "render/markdown_scan.h"
 #include "render/markdown_table.h"
 #include "render/markdown_wrap.h"
 #include "terminal/ansi.h"
+#include "terminal/escape.h"
 #include "terminal/theme.h"
 #include "terminal/width.h"
 
@@ -54,6 +55,7 @@ struct md_renderer {
     int in_bold;
     int in_italic;
     int in_link;
+    int in_dim;
 
     /* `*` or `_`, whichever opened the active span; only the same one closes it. */
     char bold_marker;
@@ -128,6 +130,7 @@ static struct md_wrap_context wrap_context(const struct md_renderer *m)
         .in_italic = m->in_italic,
         .in_inline_code = m->in_inline_code,
         .in_link = m->in_link,
+        .in_dim = m->in_dim,
     };
 }
 
@@ -229,6 +232,63 @@ static void close_link(struct md_renderer *m)
         emit_raw(m, theme_open(THEME_HEADING));
 }
 
+/* Control bytes or non-ASCII could end or corrupt the OSC 8 string, so such a URL gets no
+ * hyperlink. */
+static int hyperlink_safe(const char *url, size_t n)
+{
+    for (size_t k = 0; k < n; k++) {
+        unsigned char c = (unsigned char)url[k];
+        if (c <= ' ' || c >= 0x7f)
+            return 0;
+    }
+    return 1;
+}
+
+/* An owed dash space goes out before a style opens: a wrap at that space would otherwise leave
+ * the opener on the row before, where replay does not reach it. */
+static void settle_dash_space(struct md_renderer *m)
+{
+    if (m->pending_dash_space) {
+        m->pending_dash_space = 0;
+        emit_text(m, " ", 1);
+    }
+}
+
+/* The OSC 8 hyperlink carries the whole URL, so it opens in full where the terminal wraps it. */
+static void emit_link(struct md_renderer *m, const char *url, size_t n)
+{
+    /* Settle a pending edge wrap too, so the link starts on the URL's own row. */
+    settle_dash_space(m);
+    struct md_wrap_context ctx = wrap_context(m);
+    md_wrap_commit_pending(&m->wrap, &ctx);
+    open_link(m);
+    int hyperlink = m->styled && hyperlink_safe(url, n);
+    if (hyperlink) {
+        char *opener = xasprintf(ANSI_HYPERLINK_OPEN "%.*s" ANSI_STRING_TERMINATOR, (int)n, url);
+        emit_raw(m, opener);
+        free(opener);
+    }
+    emit_text(m, url, n);
+    if (hyperlink)
+        emit_raw(m, ANSI_HYPERLINK_END);
+    close_link(m);
+}
+
+/* SGR 22 ends bold along with dim, so restore an enclosing bold, bold base, or heading style. */
+static void emit_dim(struct md_renderer *m, const char *s, size_t n)
+{
+    settle_dash_space(m);
+    emit_raw(m, ANSI_DIM);
+    m->in_dim = 1;
+    emit_text(m, s, n);
+    emit_raw(m, ANSI_BOLD_OFF);
+    m->in_dim = 0;
+    if (m->in_heading)
+        emit_raw(m, theme_open(THEME_HEADING));
+    else if (m->in_bold || m->suppress_bold)
+        emit_raw(m, ANSI_BOLD);
+}
+
 static void open_code_fence(struct md_renderer *m)
 {
     /* Set first so the opening escape bypasses the wrapper's reflow buffer. */
@@ -278,26 +338,32 @@ static void table_emit_raw(void *user, const char *s, size_t n)
     md_wrap_emit_raw(&m->wrap, &ctx, s, n, 0);
 }
 
-/* Cell escapes must update semantic state before the wrapper snapshots a break. */
-static void table_replay_raw(void *user, const char *s, size_t n)
+/* As in emit_link(), settle a pending edge wrap first, so the link starts on the URL's own row. */
+static void open_replayed_link(struct md_renderer *m)
+{
+    struct md_wrap_context ctx = wrap_context(m);
+    md_wrap_commit_pending(&m->wrap, &ctx);
+    m->in_link = 1;
+}
+
+/* Escapes from a sub-renderer must update semantic state before the wrapper snapshots a break. */
+static void replay_raw(void *user, const char *s, size_t n)
 {
     struct md_renderer *m = user;
     size_t start = 0;
     while (start < n) {
-        size_t end = start;
-        while (end < n && s[end] != 'm')
-            end++;
-        if (end < n)
-            end++;
-        size_t len = end - start;
+        size_t len = s[start] == '\x1b' ? escape_sequence_len(s + start, n - start) : 1;
+        size_t end = start + len;
         const char *code_on = theme_open(THEME_CODE_INLINE);
         const char *code_off = theme_close(THEME_CODE_INLINE);
         const char *link_on = theme_open(THEME_LINK);
         const char *link_off = theme_close(THEME_LINK);
         if (len == strlen(ANSI_BOLD) && !memcmp(s + start, ANSI_BOLD, len))
             m->in_bold = 1;
+        else if (len == strlen(ANSI_DIM) && !memcmp(s + start, ANSI_DIM, len))
+            m->in_dim = 1;
         else if (len == strlen(ANSI_BOLD_OFF) && !memcmp(s + start, ANSI_BOLD_OFF, len))
-            m->in_bold = 0;
+            m->in_bold = m->in_dim = 0;
         else if (len == strlen(ANSI_ITALIC) && !memcmp(s + start, ANSI_ITALIC, len))
             m->in_italic = 1;
         else if (len == strlen(ANSI_ITALIC_OFF) && !memcmp(s + start, ANSI_ITALIC_OFF, len))
@@ -307,12 +373,28 @@ static void table_replay_raw(void *user, const char *s, size_t n)
         else if (len == strlen(code_off) && !memcmp(s + start, code_off, len))
             m->in_inline_code = 0;
         else if (len == strlen(link_on) && !memcmp(s + start, link_on, len))
-            m->in_link = 1;
+            open_replayed_link(m);
         else if (len == strlen(link_off) && !memcmp(s + start, link_off, len))
             m->in_link = 0;
         start = end;
     }
     table_emit_raw(m, s, n);
+}
+
+/* Forward a link label's rendering into this renderer's wrapper. */
+static void label_emit(const char *bytes, size_t n, int is_raw, void *user)
+{
+    struct md_renderer *m = user;
+    if (!is_raw) {
+        emit_text(m, bytes, n);
+        return;
+    }
+    int code = m->in_inline_code;
+    int link = m->in_link;
+    replay_raw(m, bytes, n);
+    /* The label renders without its heading, whose color a code or link closer resets. */
+    if (m->in_heading && ((code && !m->in_inline_code) || (link && !m->in_link)))
+        emit_raw(m, theme_open(THEME_HEADING));
 }
 
 static void table_open_bold(void *user)
@@ -325,15 +407,15 @@ static void table_close_bold(void *user)
     close_bold(user);
 }
 
-static void table_render_inline(void *user, const char *s, size_t n, int bold_base,
-                                md_table_emit_fn emit, void *emit_user)
+static void render_inline(void *user, const char *s, size_t n, int bold_base, md_table_emit_fn emit,
+                          void *emit_user)
 {
     struct md_renderer *m = user;
     struct md_renderer *sub = md_new(emit, emit_user, 0);
     if (!m->styled)
         md_set_styled(sub, 0);
     sub->inline_only = 1;
-    /* A cell renders once the whole table has arrived. */
+    /* A cell or link label renders once it has arrived whole. */
     sub->whole_input = 1;
     sub->suppress_bold = bold_base;
     md_feed(sub, s, n);
@@ -361,10 +443,10 @@ static struct md_table_context table_context(struct md_renderer *m)
         .emit_direct = table_emit_direct,
         .emit_text = table_emit_text,
         .emit_raw = table_emit_raw,
-        .replay_raw = table_replay_raw,
+        .replay_raw = replay_raw,
         .open_bold = table_open_bold,
         .close_bold = table_close_bold,
-        .render_inline = table_render_inline,
+        .render_inline = render_inline,
         .commit_pending = table_commit_pending,
         .row_reset = table_row_reset,
         .styled = m->styled,
@@ -737,67 +819,6 @@ static int line_starts_block(const struct md_line_info *line)
     }
 }
 
-/* Return the scheme length at s, 0 when absent, or -1 when more input could still complete one.
- * Schemes are case-insensitive; the URL renders as written. */
-static int link_scheme_length(const char *s, size_t n, int final)
-{
-    static const char *const SCHEMES[] = {"https://", "http://"};
-    int incomplete = 0;
-    for (size_t k = 0; k < sizeof(SCHEMES) / sizeof(SCHEMES[0]); k++) {
-        size_t len = strlen(SCHEMES[k]);
-        if (n >= len) {
-            if (strncasecmp(s, SCHEMES[k], len) == 0)
-                return (int)len;
-        } else if (strncasecmp(s, SCHEMES[k], n) == 0) {
-            incomplete = 1;
-        }
-    }
-    return (incomplete && !final) ? -1 : 0;
-}
-
-static char bracket_opener(char closer)
-{
-    switch (closer) {
-    case ')':
-        return '(';
-    case ']':
-        return '[';
-    case '}':
-        return '{';
-    }
-    return 0;
-}
-
-/* Trim trailing punctuation that conventionally binds to prose rather than the URL. A close
- * bracket stays only while the URL still contains an unmatched opener, so parenthesized path
- * segments, IPv6 hosts, and query arrays survive but a wrapping bracket does not. */
-static size_t link_trim_end(const char *s, size_t start, size_t end)
-{
-    while (end > start) {
-        char c = s[end - 1];
-        if (strchr(".,;:!?*_'\"", c)) {
-            end--;
-            continue;
-        }
-        char opener = bracket_opener(c);
-        if (opener) {
-            int depth = 0;
-            for (size_t k = start; k < end - 1; k++) {
-                if (s[k] == opener)
-                    depth++;
-                else if (s[k] == c)
-                    depth--;
-            }
-            if (depth <= 0) {
-                end--;
-                continue;
-            }
-        }
-        break;
-    }
-    return end;
-}
-
 /* Whether a closer for a run of `count` delimiters `c` follows before the paragraph ends, which
  * `line_is_block` puts at the end of the line. Without one, *scanned is how far the search
  * reached. */
@@ -890,6 +911,49 @@ static enum step_result step_emphasis(struct md_renderer *m, struct buf *w, size
     emit_text(m, w->data + *i, run);
     *i += run;
     return STEP_ADVANCED;
+}
+
+static void emit_code(struct md_renderer *m, const char *s, size_t n)
+{
+    open_inline_code(m);
+    emit_text(m, s, n);
+    close_inline_code(m);
+}
+
+/* A link keeps its Markdown shape with the syntax dimmed, except a file link whose label only names
+ * the file, which shows as a `path:line` reference. */
+static void emit_inline_link(struct md_renderer *m, const char *s,
+                             const struct md_inline_link *link)
+{
+    const char *label = s + 1;
+    size_t label_len = link->label_end - 1;
+    const char *target = s + link->target_start;
+    size_t target_len = link->target_end - link->target_start;
+    enum md_link_kind kind = md_link_kind(target, target_len);
+    struct buf reference;
+    buf_init(&reference);
+    if (kind == MD_LINK_FILE &&
+        md_link_file_reference(target, target_len, label, label_len, &reference)) {
+        emit_code(m, reference.data, reference.len);
+        buf_free(&reference);
+        return;
+    }
+    emit_dim(m, "[", 1);
+    /* The label's own italic closes the enclosing one, so reopen it. */
+    int italic = m->in_italic;
+    render_inline(m, label, label_len, m->in_bold || m->in_heading || m->suppress_bold, label_emit,
+                  m);
+    if (italic && !m->in_italic)
+        open_italic(m);
+    emit_dim(m, "](", 2);
+    if (kind == MD_LINK_WEB)
+        emit_link(m, target, target_len);
+    else if (kind == MD_LINK_FILE)
+        emit_code(m, reference.data, reference.len);
+    else
+        emit_text(m, target, target_len);
+    emit_dim(m, ")", 1);
+    buf_free(&reference);
 }
 
 static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t *i, int final)
@@ -1047,12 +1111,43 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
         }
     }
 
+    if (c == '[') {
+        struct md_inline_link link;
+        int found = md_link_scan_inline(w->data + *i, remaining, final, &link);
+        if (found < 0)
+            return STEP_DEFER;
+        if (found) {
+            emit_inline_link(m, w->data + *i, &link);
+            *i += link.target_end + 1;
+            return STEP_ADVANCED;
+        }
+        emit_text(m, &c, 1);
+        (*i)++;
+        return STEP_ADVANCED;
+    }
+
+    /* An autolink shows just its URL. */
+    if (c == '<') {
+        size_t end;
+        int found = md_link_scan_autolink(w->data + *i, remaining, final, &end);
+        if (found < 0)
+            return STEP_DEFER;
+        if (found) {
+            emit_link(m, w->data + *i + 1, end - 1);
+            *i += end + 1;
+            return STEP_ADVANCED;
+        }
+        emit_text(m, &c, 1);
+        (*i)++;
+        return STEP_ADVANCED;
+    }
+
     /* Style a bare URL as one token: consuming it here keeps emphasis parsing away from its
      * underscores and stars, and the wrapper receives an unbreakable word. */
     if (c == 'h' || c == 'H') {
         char left = *i > 0 ? w->data[*i - 1] : m->prev_byte;
         if (!is_alnum(left)) {
-            int scheme = link_scheme_length(w->data + *i, remaining, final);
+            int scheme = md_link_scheme_length(w->data + *i, remaining, final);
             if (scheme < 0)
                 return STEP_DEFER;
             if (scheme > 0) {
@@ -1066,21 +1161,14 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
                 if (url_end >= w->len && !final)
                     return STEP_DEFER;
                 size_t scheme_end = *i + (size_t)scheme;
-                size_t stop = link_trim_end(w->data, scheme_end, url_end);
+                size_t stop = md_link_trim_end(w->data, scheme_end, url_end);
                 if (stop == scheme_end) {
                     /* A scheme with no authority is prose; trimmed bytes reprocess normally. */
                     emit_text(m, w->data + *i, scheme_end - *i);
                     *i = scheme_end;
                     return STEP_ADVANCED;
                 }
-                /* Resolve an owed dash space before the underline opens. */
-                if (m->pending_dash_space) {
-                    m->pending_dash_space = 0;
-                    emit_text(m, " ", 1);
-                }
-                open_link(m);
-                emit_text(m, w->data + *i, stop - *i);
-                close_link(m);
+                emit_link(m, w->data + *i, stop - *i);
                 *i = stop;
                 return STEP_ADVANCED;
             }
@@ -1092,7 +1180,7 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
     while (end < w->len) {
         char byte = w->data[end];
         if (byte == '\n' || byte == '`' || byte == '*' || byte == '_' || byte == '\\' ||
-            byte == GLYPH_EM_DASH[0])
+            byte == '[' || byte == '<' || byte == GLYPH_EM_DASH[0])
             break;
         /* A word-starting 'h' may open a URL; let the link handler judge it. */
         if ((byte == 'h' || byte == 'H') && !is_alnum(w->data[end - 1]))
@@ -1142,6 +1230,7 @@ void md_reset(struct md_renderer *m, int wrap_width)
     m->in_bold = 0;
     m->in_italic = 0;
     m->in_link = 0;
+    m->in_dim = 0;
     m->bold_marker = 0;
     m->italic_marker = 0;
     m->styled = 1;

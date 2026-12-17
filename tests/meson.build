@@ -96,6 +96,7 @@ test_sources = [
     'render/test_disp.c',
     'render/test_footer.c',
     'render/test_markdown.c',
+    'render/test_markdown_link.c',
     'render/test_markdown_scan.c',
     'render/test_markdown_table.c',
     'render/test_markdown_wrap.c',

@@ -24,6 +24,10 @@
 #define ANSI_UNDERLINE     ANSI_CSI "4m"
 #define ANSI_UNDERLINE_OFF ANSI_CSI "24m"
 
+/* OSC 8: the opener takes a URI followed by ANSI_STRING_TERMINATOR; an empty URI ends the link. */
+#define ANSI_HYPERLINK_OPEN ANSI_ESC "]8;;"
+#define ANSI_HYPERLINK_END  ANSI_HYPERLINK_OPEN ANSI_STRING_TERMINATOR
+
 /* Production rendering should normally use semantic theme roles instead of raw palette colors. */
 #define ANSI_RED            ANSI_CSI "31m"
 #define ANSI_GREEN          ANSI_CSI "32m"

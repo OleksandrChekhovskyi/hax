@@ -54,6 +54,9 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 - Markdown dividers (`---`) show as a short dim rule, which is easier to spot than the dots before.
 - Long Markdown headings wrap at word boundaries like the rest of the text, and a heading always
   has a blank line above it.
+- Markdown links dim their brackets, `<url>` shows just the URL, and a link whose text names a
+  file shows as a `path:line` reference. URLs are terminal hyperlinks, so one the terminal wraps
+  still opens in full.
 
 ### Fixed
 
