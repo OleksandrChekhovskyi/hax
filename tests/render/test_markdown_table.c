@@ -285,6 +285,22 @@ static void test_reflow_layout(void)
     teardown(&f);
 }
 
+static void test_reflow_skips_empty_cells(void)
+{
+    struct fixture f;
+    setup(&f, 12);
+
+    /* A comparison table's empty corner leaves its row label alone; an empty value drops its line,
+     * so the bullet moves to the record's first value. */
+    render_table(&f, "| | Go | Plus |\n|---|---|---|\n| Price | $10 | $20 |\n| | | yes |");
+    EXPECT_STR_EQ(buf_string(&f.wire),
+                  BUL "Price\n"
+                      "  " BLD "Go" OFF ": $10\n"
+                      "  " BLD "Plus" OFF ": $20\n" BUL BLD "Plus" OFF ": yes\n");
+
+    teardown(&f);
+}
+
 static void test_invalid_delimiters_pass(void)
 {
     /* False-positive headers must remain untouched for ordinary Markdown parsing. */
@@ -325,6 +341,13 @@ static void test_eof_final_row_and_header_only(void)
     render_table(&f, "| AB | CD |\n|---|---|");
     EXPECT_STR_EQ(buf_string(&f.wire),
                   BLD "AB" OFF TSEP BLD "CD" OFF "\n" DIM HL HL HL CR HL HL HL OFF "\n");
+
+    /* Blank body rows leave records nothing to show, so the grid stays too. */
+    reset(&f, 5);
+    render_table(&f, "| AB | CD |\n|---|---|\n| | |");
+    EXPECT_STR_EQ(buf_string(&f.wire),
+                  BLD "AB" OFF TSEP BLD "CD" OFF "\n" DIM HL HL HL CR HL HL HL OFF "\n"
+                      "  " TSEP "\n");
 
     teardown(&f);
 }
@@ -534,6 +557,7 @@ int main(void)
     test_unstyled_layout_suppresses_sgr();
     test_column_alignment();
     test_reflow_layout();
+    test_reflow_skips_empty_cells();
     test_invalid_delimiters_pass();
     test_eof_final_row_and_header_only();
     test_split_utf8_cell_width();

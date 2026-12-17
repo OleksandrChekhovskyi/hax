@@ -406,20 +406,23 @@ static void finalize_table(struct md_table *t, const struct md_table_context *ct
 
     int col_width[TABLE_MAX_COLS];
     int total = 0;
+    int body_has_values = 0;
     for (int j = 0; j < ncols; j++) {
         int widest = 1; /* keep an empty column visible */
         for (int r = 0; r < nrows; r++) {
             int cell_width = grid[(size_t)r * ncols + j].width;
             if (cell_width > widest)
                 widest = cell_width;
+            if (r > 0 && cell_width > 0)
+                body_has_values = 1;
         }
         col_width[j] = widest;
         total += widest;
     }
     total += (ncols - 1) * TABLE_COL_SEP;
 
-    /* Header-only tables cannot become records, so keep their grid even when it overflows. */
-    if (ctx->wrap_width <= 0 || total <= ctx->wrap_width || nbody == 0) {
+    /* Records show only body values, so a table without any keeps its grid even if it overflows. */
+    if (ctx->wrap_width <= 0 || total <= ctx->wrap_width || !body_has_values) {
         /* Header, crossing rule, then body rows. */
         for (int j = 0; j < ncols; j++) {
             emit_cell(ctx, &grid[j], col_width[j], align[j], 1, j == ncols - 1);
@@ -449,18 +452,25 @@ static void finalize_table(struct md_table *t, const struct md_table_context *ct
         }
     } else {
         /* Reflow each body row into bulleted label/value lines. Every line starts with a two-cell
-         * prefix, which also establishes the hanging indent for wrapped values. */
+         * prefix, which also establishes the hanging indent for wrapped values. An empty value
+         * leaves out its line, and an empty header its label. */
         for (int r = 0; r < nbody; r++) {
             struct cell *row = &grid[(size_t)(1 + r) * ncols];
+            int first = 1;
             for (int j = 0; j < ncols; j++) {
-                if (j == 0)
+                if (row[j].width == 0)
+                    continue;
+                if (first)
                     emit_wrapped_bullet(ctx); /* dim "• " */
                 else
                     emit_wrapped_text(ctx, "  ", 2);
-                ctx->open_bold(ctx->user);        /* tracked, so a wrapped label keeps bold */
-                emit_cell_wrapped(ctx, &grid[j]); /* header label */
-                ctx->close_bold(ctx->user);
-                emit_wrapped_text(ctx, ": ", 2);
+                first = 0;
+                if (grid[j].width > 0) {
+                    ctx->open_bold(ctx->user);        /* tracked, so a wrapped label keeps bold */
+                    emit_cell_wrapped(ctx, &grid[j]); /* header label */
+                    ctx->close_bold(ctx->user);
+                    emit_wrapped_text(ctx, ": ", 2);
+                }
                 emit_cell_wrapped(ctx, &row[j]);
                 emit_wrapped_text(ctx, "\n", 1);
             }
