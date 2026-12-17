@@ -172,18 +172,23 @@ def spawned_result(proc: subprocess.Popen[str], stdout: str, stderr: str, workdi
     return Result(completed, workdir)
 
 
-def run_on_dumb_terminal(
-    args: list[str], mock_script: str, home: Path | None = None, workdir: Path | None = None
+def run_on_pty(
+    args: list[str],
+    mock_script: str,
+    term: str,
+    home: Path | None = None,
+    workdir: Path | None = None,
 ) -> tuple[int, str]:
-    """Run hax with stdout on a pseudo-terminal whose TERM is dumb, returning its exit status and
-    what it printed there. tmux sets its own TERM in a pane, so this cannot use Terminal."""
+    """Run hax with stdout on a pseudo-terminal with the given TERM, returning its exit status and
+    the exact text it printed there, which a Terminal's screen cannot show: tmux sets its own TERM
+    in a pane, and a screen does not tell trailing blank rows from empty ones."""
     if home is None or workdir is None:
         home, workdir = make_home()
     controller, terminal = os.openpty()
     proc = subprocess.Popen(
         [str(hax_binary()), *args],
         cwd=workdir,
-        env=mock_env(home, mock_script, {"TERM": "dumb"}),
+        env=mock_env(home, mock_script, {"TERM": term}),
         stdin=subprocess.DEVNULL,
         stdout=terminal,
         stderr=subprocess.DEVNULL,

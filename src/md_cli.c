@@ -39,6 +39,14 @@ static int open_input(const char *path, const char *name)
     return fd;
 }
 
+static int is_blank(const char *s, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        if (s[i] != ' ' && s[i] != '\t' && s[i] != '\r' && s[i] != '\n')
+            return 0;
+    return 1;
+}
+
 static int print_formatted(int fd, const char *name)
 {
     size_t len = 0;
@@ -56,8 +64,16 @@ static int print_formatted(int fd, const char *name)
     /* A preset's own tint marks its model's replies, and this document is not one. */
     theme_tint_ignore_preset();
     /* A pipe has no edge to keep a column clear of, so its width is the setting alone. */
-    int width = isatty(STDOUT_FILENO) ? md_cols() : display_width();
+    int to_terminal = isatty(STDOUT_FILENO);
+    int width = to_terminal ? md_cols() : display_width();
+    /* On a terminal, a blank line on each side sets the document apart from the prompt and the
+     * output around it. */
+    int padded = to_terminal && !is_blank(text, len);
+    if (padded)
+        fputc('\n', stdout);
     md_print(stdout, text, len, width);
+    if (padded)
+        fputc('\n', stdout);
     free(text);
     return 0;
 }

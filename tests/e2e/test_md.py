@@ -71,6 +71,20 @@ def test_terminal_shows_formatted_file() -> None:
     harness.expect("38;5;140" in heading, f"the heading wears the violet tint: {heading!r}")
 
 
+def test_terminal_sets_document_apart() -> None:
+    """On a terminal, a blank line on each side separates the document from the prompt and other
+    output; an empty document prints nothing."""
+    home, workdir = harness.make_home()
+    (workdir / "notes.md").write_text("\n\n# Title\n\ntext\n\n\n")
+    (workdir / "empty.md").write_text("\n \n")
+    status, printed = harness.run_on_pty(["--md", "notes.md"], "", "xterm-256color", home, workdir)
+    harness.expect(status == 0, "the run exits 0")
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", printed)
+    harness.expect(plain == "\nTitle\n\ntext\n\n", f"one blank line on each side: {plain!r}")
+    status, printed = harness.run_on_pty(["--md", "empty.md"], "", "xterm-256color", home, workdir)
+    harness.expect(status == 0 and printed == "", f"an empty document prints nothing: {printed!r}")
+
+
 def test_pipe_gets_input_unchanged() -> None:
     """Piped stdin reaches a piped stdout byte for byte, escapes and a missing final newline
     included, so scripts can always pass Markdown through hax --md."""
@@ -115,7 +129,7 @@ def test_dumb_terminal_gets_plain_text_without_controls() -> None:
     (workdir / "notes.md").write_bytes(
         b"# Title\n\n\x1b]0;title\x07\x1b[31mred\x1b[0m \x9b31m**bold**\n"
     )
-    status, printed = harness.run_on_dumb_terminal(["--md", "notes.md"], "", home, workdir)
+    status, printed = harness.run_on_pty(["--md", "notes.md"], "", "dumb", home, workdir)
     harness.expect(status == 0, "the run exits 0")
     harness.expect(
         printed == "# Title\n\nred \ufffd31m**bold**\n", f"plain text, no controls: {printed!r}"

@@ -77,7 +77,7 @@ def test_markdown_renders_only_on_a_terminal() -> None:
     result = harness.run_oneshot("go", script)
     harness.expect(result.stdout == answer, "piped stdout is the answer as written", result)
 
-    status, printed = harness.run_on_dumb_terminal(["-p", "go"], script)
+    status, printed = harness.run_on_pty(["-p", "go"], script, "dumb")
     harness.expect(status == 0, "the dumb-terminal run exits 0")
     harness.expect(printed == answer, f"a dumb terminal gets the answer as written: {printed!r}")
 
