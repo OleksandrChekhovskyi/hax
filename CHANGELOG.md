@@ -57,6 +57,8 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 - Markdown links dim their brackets, `<url>` shows just the URL, and a link whose text names a
   file shows as a `path:line` reference. URLs are terminal hyperlinks, so one the terminal wraps
   still opens in full.
+- Markdown quotes dim their `>` markers, and a long quoted line wraps under its text rather than
+  back to the line start.
 
 ### Fixed
 

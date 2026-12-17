@@ -106,8 +106,8 @@ static void wrap_flush_range(struct md_wrap *w, const struct md_wrap_context *ct
     }
 }
 
-/* Derive continuation indent from leading spaces and an optional list marker. SGR runs may surround
- * the marker; leading spaces are capped at eight cells. */
+/* Derive continuation indent from leading spaces and an optional list or quote marker. SGR runs may
+ * surround the marker; leading spaces and a quote prefix are each capped at eight cells. */
 static int compute_indent_cells(const struct md_wrap *w, const struct md_wrap_context *ctx)
 {
     /* Heading text is never a list item, even when it starts like one. */
@@ -137,6 +137,14 @@ static int compute_indent_cells(const struct md_wrap *w, const struct md_wrap_co
         w->row_buf.data[i + 3] == ' ')
         return (int)lead_spaces + 2;
     char c = w->row_buf.data[i];
+    if (c == '>') {
+        /* A blockquote prefix, nested levels included. */
+        size_t end = i;
+        while (end < w->row_buf.len && end - i < 8 && w->row_meta.data[end] == 0 &&
+               (w->row_buf.data[end] == '>' || w->row_buf.data[end] == ' '))
+            end++;
+        return (int)lead_spaces + (int)(end - i);
+    }
     if ((c == '*' || c == '-' || c == '+') && i + 1 < w->row_buf.len &&
         w->row_meta.data[i + 1] == 0 && w->row_buf.data[i + 1] == ' ')
         return (int)lead_spaces + 2;
@@ -286,6 +294,11 @@ static void wrap_consume_codepoint(struct md_wrap *w, const struct md_wrap_conte
     int is_space = (n == 1 && out[0] == ' ');
     /* Leading spaces cannot become edge-wrap candidates. */
     if (is_space && w->row_has_content && w->col + cells > budget) {
+        /* The row may hold no break-space yet, so detect the indent the deferred wrap uses. */
+        if (!w->indent_locked) {
+            w->indent_cells = compute_indent_cells(w, ctx);
+            w->indent_locked = 1;
+        }
         w->pending_wrap = 1;
         return;
     }
@@ -321,7 +334,7 @@ static void wrap_consume_codepoint(struct md_wrap *w, const struct md_wrap_conte
             w->snap_in_inline_code = ctx->in_inline_code;
             w->snap_in_link = ctx->in_link;
         }
-    } else {
+    } else if (out[0] != '>' || w->row_has_content) {
         w->row_has_content = 1;
     }
 }

@@ -245,6 +245,37 @@ static void test_list_marker_sets_hanging_indent(void)
     teardown(&w, &c);
 }
 
+static void test_quote_marker_sets_hanging_indent(void)
+{
+    struct md_wrap w;
+    struct md_wrap_context ctx;
+    struct capture c;
+    setup(&w, &ctx, &c, 12);
+
+    emit_text(&w, &ctx, "> > alpha beta");
+    md_wrap_flush(&w, &ctx);
+
+    EXPECT_STR_EQ(buf_string(&c.wire), "> > alpha be" CUB(3) ERASE "\n    beta");
+
+    /* A first word that fills the row defers its wrap before any break-space sets the indent. */
+    capture_reset(&c);
+    md_wrap_reset(&w, 12);
+    emit_text(&w, &ctx, "> abcdefghij beta");
+    md_wrap_flush(&w, &ctx);
+
+    EXPECT_STR_EQ(buf_string(&c.wire), "> abcdefghij\n  beta");
+
+    /* A prefix wider than the cap keeps room for text on continuation rows. */
+    capture_reset(&c);
+    md_wrap_reset(&w, 12);
+    emit_text(&w, &ctx, ">          ab cd");
+    md_wrap_flush(&w, &ctx);
+
+    EXPECT_STR_EQ(buf_string(&c.wire), ">          ab\n        cd");
+
+    teardown(&w, &c);
+}
+
 static void test_replay_restores_style_snapshot(void)
 {
     struct md_wrap w;
@@ -324,6 +355,7 @@ int main(void)
     test_hard_newline_absorbs_pending();
     test_raw_does_not_commit_pending();
     test_list_marker_sets_hanging_indent();
+    test_quote_marker_sets_hanging_indent();
     test_replay_restores_style_snapshot();
     test_replay_restores_heading_after_closer();
     test_replay_ends_dim();

@@ -25,7 +25,8 @@ struct md_wrap {
      * locked until a hard newline. */
     int indent_cells;
     int indent_locked;
-    /* Leading spaces are not break candidates until content has arrived. */
+    /* Leading spaces are not break candidates until content has arrived; leading quote markers
+     * are not content, so the indent covers a nested prefix such as `> > `. */
     int row_has_content;
 
     /* An edge-space cannot be emitted safely with delayed terminal autowrap. Defer its newline

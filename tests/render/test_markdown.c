@@ -1843,10 +1843,22 @@ static void test_line_start_indented_bullet_preserves(void)
 
 static void test_hard_break_blockquote(void)
 {
-    /* `>` at line start is a blockquote marker — must keep rows separate even though we don't
-     * pretty-render blockquotes. */
     char *got = render_one("intro\n> first quote line\n> second quote line\nback to prose");
-    EXPECT_STR_EQ(got, "intro\n> first quote line\n> second quote line\nback to prose");
+    EXPECT_STR_EQ(got, "intro\n" DIM "> " OFF "first quote line\n" DIM "> " OFF
+                       "second quote line\nback to prose");
+    free(got);
+}
+
+static void test_blockquote_markers_dim_in_source_form(void)
+{
+    const char *in = "> > nested\n>\n>>tight\n>\ttab";
+    const char *want =
+        DIM "> > " OFF "nested\n" DIM ">" OFF "\n" DIM ">>" OFF "tight\n" DIM ">    " OFF "tab";
+    char *got = render_one(in);
+    EXPECT_STR_EQ(got, want);
+    free(got);
+    got = render_bytewise(in, 0);
+    EXPECT_STR_EQ(got, want);
     free(got);
 }
 
@@ -1856,7 +1868,7 @@ static void test_hard_break_blockquote_preserves_continuation_indent(void)
      * `cur_line_is_block` hard-break path doesn't normalize leading spaces because no marker
      * matched. */
     char *got = render_one("> quote\n  continuation");
-    EXPECT_STR_EQ(got, "> quote\n  continuation");
+    EXPECT_STR_EQ(got, DIM "> " OFF "quote\n  continuation");
     free(got);
 }
 
@@ -3326,6 +3338,7 @@ int main(void)
     test_line_start_indented_after_blank();
     test_line_start_indented_bullet_preserves();
     test_hard_break_blockquote();
+    test_blockquote_markers_dim_in_source_form();
     test_hard_break_blockquote_preserves_continuation_indent();
     test_hard_break_table_preserves_continuation_indent();
     test_hard_break_thematic_dashes();

@@ -775,8 +775,23 @@ static enum step_result step_line_start(struct md_renderer *m, struct buf *w, si
             return STEP_ADVANCED;
     }
 
-    /* Preserve these markers, but isolate their lines from surrounding prose. */
-    if (c == '>' || c == '|') {
+    /* Quote lines stay apart from surrounding prose. Their markers, nested levels included,
+     * keep their source form but dim like list markers. */
+    if (c == '>') {
+        size_t end = *i;
+        while (end < w->len && (w->data[end] == '>' || w->data[end] == ' ' || w->data[end] == '\t'))
+            end++;
+        if (end >= w->len && !final)
+            return STEP_DEFER;
+        m->cur_line_is_block = 1;
+        emit_dim(m, w->data + *i, end - *i);
+        m->at_line_start = 0;
+        *i = end;
+        return STEP_ADVANCED;
+    }
+
+    /* Preserve an unrecognized pipe line, but isolate it from surrounding prose. */
+    if (c == '|') {
         m->cur_line_is_block = 1;
         return STEP_PASS;
     }
