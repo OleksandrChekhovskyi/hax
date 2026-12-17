@@ -265,6 +265,28 @@ static void test_replay_restores_style_snapshot(void)
     teardown(&w, &c);
 }
 
+static void test_replay_restores_heading_after_closer(void)
+{
+    struct md_wrap w;
+    struct md_wrap_context ctx;
+    struct capture c;
+    setup(&w, &ctx, &c, 8);
+
+    /* The closer that rewinds bold also ends the heading's own bold. */
+    ctx.in_heading = 1;
+    emit_raw(&w, &ctx, BLD);
+    emit_text(&w, &ctx, "foo (");
+    emit_raw(&w, &ctx, BLD);
+    ctx.in_bold = 1;
+    emit_text(&w, &ctx, "barbaz");
+    md_wrap_flush(&w, &ctx);
+
+    EXPECT_STR_EQ(buf_string(&c.wire),
+                  BLD "foo (" BLD "bar" CUB(5) ERASE "\n" OFF BLD "(" BLD "barbaz");
+
+    teardown(&w, &c);
+}
+
 int main(void)
 {
     locale_init_utf8();
@@ -279,6 +301,7 @@ int main(void)
     test_raw_does_not_commit_pending();
     test_list_marker_sets_hanging_indent();
     test_replay_restores_style_snapshot();
+    test_replay_restores_heading_after_closer();
 
     T_REPORT();
 }

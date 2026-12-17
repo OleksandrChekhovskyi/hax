@@ -368,6 +368,31 @@ static void test_heading_blank_separation(void)
     free(got);
 }
 
+static void test_heading_blank_above(void)
+{
+    char *got = render_one("intro\n## Head\n");
+    EXPECT_STR_EQ(got, "intro\n\n" BLD "Head" OFF "\n");
+    free(got);
+
+    got = render_one("intro\n\n## Head\n");
+    EXPECT_STR_EQ(got, "intro\n\n" BLD "Head" OFF "\n");
+    free(got);
+
+    got = render_one("---\n## Head\n");
+    EXPECT_STR_EQ(got, HRULE "\n\n" BLD "Head" OFF "\n");
+    free(got);
+
+    /* An empty last code line already shows as a blank line. */
+    got = render_one("```\ncode\n\n```\n## Head\n");
+    EXPECT_STR_EQ(got, DIM "code\n\n" OFF BLD "Head" OFF "\n");
+    free(got);
+
+    /* The line start defers at each hash and must supply the blank once. */
+    got = render_bytewise("---\n## Head\n", 0);
+    EXPECT_STR_EQ(got, HRULE "\n\n" BLD "Head" OFF "\n");
+    free(got);
+}
+
 /* ---------- code fence ---------- */
 
 static void test_code_fence(void)
@@ -1307,8 +1332,8 @@ static void test_whole_input_opens_spans_closed_in_the_paragraph(void)
 static void test_whole_input_closer_must_precede_the_next_block(void)
 {
     char *got = render_whole("*args\n# Heading*\n\n*a\n- b*\n\n*c `d\ne*\n\n*f `g\n# h*");
-    EXPECT_STR_EQ(got, "*args\n" BLD "Heading*" OFF "\n\n*a\n" BUL "b*\n\n" ITAL "c " CODE
-                       "d" CODE_OFF " e" ITAL_OFF "\n\n*f " CODE "g" CODE_OFF "\n" BLD "h*" OFF);
+    EXPECT_STR_EQ(got, "*args\n\n" BLD "Heading*" OFF "\n\n*a\n" BUL "b*\n\n" ITAL "c " CODE
+                       "d" CODE_OFF " e" ITAL_OFF "\n\n*f " CODE "g" CODE_OFF "\n\n" BLD "h*" OFF);
     free(got);
 }
 
@@ -1659,9 +1684,8 @@ static void test_hard_break_numbered_list(void)
 
 static void test_hard_break_heading(void)
 {
-    /* Next line starting with a heading marker is hard. */
     char *got = render_one("foo\n## h\n");
-    EXPECT_STR_EQ(got, "foo\n" BLD "h" OFF "\n");
+    EXPECT_STR_EQ(got, "foo\n\n" BLD "h" OFF "\n");
     free(got);
 }
 
@@ -1735,7 +1759,7 @@ static void test_hard_break_indented_heading(void)
     /* `  ## sub` is still a heading. The leading spaces are dropped (CommonMark equivalence) so the
      * heading renders as bold. */
     char *got = render_one("preamble\n  ## sub\nbody");
-    EXPECT_STR_EQ(got, "preamble\n" BLD "sub" OFF "\n\nbody");
+    EXPECT_STR_EQ(got, "preamble\n\n" BLD "sub" OFF "\n\nbody");
     free(got);
 }
 
@@ -2952,12 +2976,15 @@ static void test_wrap_hard_break_at_budget_no_extra_line(void)
     free(got);
 }
 
-static void test_wrap_heading_not_wrapped(void)
+static void test_wrap_heading(void)
 {
-    /* Headings are single-line by policy — long heading content passes through verbatim even when
-     * wrap is active. */
     char *got = render_wrap("## A very long heading that exceeds the budget\n", 20);
-    EXPECT_STR_EQ(got, BLD "A very long heading that exceeds the budget" OFF "\n");
+    EXPECT_STR_EQ(got, BLD "A very long heading\nthat exceeds the\nbudget" OFF "\n");
+    free(got);
+
+    /* A numbered heading takes no list-item hanging indent. */
+    got = render_wrap("## 10. Common misconfigurations\n", 20);
+    EXPECT_STR_EQ(got, BLD "10. Common\nmisconfigurations" OFF "\n");
     free(got);
 }
 
@@ -3020,6 +3047,7 @@ int main(void)
     test_heading_h4_to_h6();
     test_split_heading_h4();
     test_heading_blank_separation();
+    test_heading_blank_above();
 
     test_code_fence();
     test_code_fence_tab_expanded_to_four_spaces();
@@ -3260,7 +3288,7 @@ int main(void)
     test_wrap_hard_newline_drops_trailing_edge_space();
     test_wrap_eof_preserves_trailing_space_when_within_budget();
     test_wrap_hard_break_at_budget_no_extra_line();
-    test_wrap_heading_not_wrapped();
+    test_wrap_heading();
     test_md_cols_never_reaches_last_column();
     test_md_cols_follows_narrower_display_width();
 

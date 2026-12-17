@@ -45,6 +45,7 @@ struct md_wrap_context {
     void (*emit)(const char *bytes, size_t n, int is_raw, void *user);
     void *user;
     int styled;
+    int in_heading;
     int in_bold;
     int in_italic;
     int in_inline_code;
@@ -60,7 +61,7 @@ int md_wrap_width(const struct md_wrap *w);
 void md_wrap_row_reset(struct md_wrap *w);
 
 /* Emit visible content with UTF-8 cell accounting and tab normalization. Verbatim output, used for
- * headings and fences, bypasses wrapping. */
+ * fenced code, bypasses wrapping. */
 void md_wrap_emit_text(struct md_wrap *w, const struct md_wrap_context *ctx, const char *s,
                        size_t n, int verbatim);
 /* Emit a counted zero-width raw run, retaining it only when replay may need it. */

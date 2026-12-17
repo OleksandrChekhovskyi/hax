@@ -23,7 +23,7 @@ struct md_renderer;
 int md_cols(void);
 
 /* Create a renderer for the given display width. <= 0 disables wrapping and table reflow.
- * Headings remain unwrapped; fenced code remains verbatim. */
+ * Fenced code remains verbatim. */
 struct md_renderer *md_new(md_emit_fn emit, void *user, int wrap_width);
 
 /* Reset for a new turn, discarding pending state, restoring defaults, and applying the width. */

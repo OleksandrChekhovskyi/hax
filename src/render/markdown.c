@@ -69,7 +69,8 @@ struct md_renderer {
      * separating blank inconsistently, so the renderer supplies it when missing. */
     int pending_heading_blank;
 
-    /* Collapses prose blank-line runs; fence and table interiors bypass it. */
+    /* Output is empty or ends in a blank line. Collapses prose blank-line runs; fence and table
+     * interiors bypass it. */
     int at_blank;
 
     /* Drops list-marker padding that continues into the next feed. */
@@ -122,6 +123,7 @@ static struct md_wrap_context wrap_context(const struct md_renderer *m)
         .emit = m->emit_cb,
         .user = m->user,
         .styled = m->styled,
+        .in_heading = m->in_heading,
         .in_bold = m->in_bold,
         .in_italic = m->in_italic,
         .in_inline_code = m->in_inline_code,
@@ -143,13 +145,14 @@ static void emit_text(struct md_renderer *m, const char *s, size_t n)
             m->trailing_spaces++;
         else if (s[j] != '\r')
             m->trailing_spaces = 0;
+        if (s[j] != '\n')
+            m->at_blank = 0;
     }
     if (n)
         m->prev_text_byte = s[n - 1];
 
     struct md_wrap_context ctx = wrap_context(m);
-    int verbatim = m->in_code_fence || m->in_heading;
-    md_wrap_emit_text(&m->wrap, &ctx, s, n, verbatim);
+    md_wrap_emit_text(&m->wrap, &ctx, s, n, m->in_code_fence);
 }
 
 static void emit_raw(struct md_renderer *m, const char *s)
@@ -157,8 +160,7 @@ static void emit_raw(struct md_renderer *m, const char *s)
     if (!m->styled)
         return;
     struct md_wrap_context ctx = wrap_context(m);
-    int verbatim = m->in_code_fence || m->in_heading;
-    md_wrap_emit_raw(&m->wrap, &ctx, s, strlen(s), verbatim);
+    md_wrap_emit_raw(&m->wrap, &ctx, s, strlen(s), m->in_code_fence);
 }
 
 /* Delimiters bypass emit_text, so their helpers must clear trailing_spaces. */
@@ -242,9 +244,8 @@ static void close_code_fence(struct md_renderer *m)
 
 static void open_heading(struct md_renderer *m)
 {
-    /* Set first so the heading escape bypasses the wrapper's reflow buffer. */
-    m->in_heading = 1;
     emit_raw(m, theme_open(THEME_HEADING));
+    m->in_heading = 1;
 }
 
 static void close_heading(struct md_renderer *m)
@@ -258,6 +259,8 @@ static void close_heading(struct md_renderer *m)
 static void table_emit_direct(const char *bytes, size_t n, int is_raw, void *user)
 {
     struct md_renderer *m = user;
+    if (n && !is_raw)
+        m->at_blank = 0;
     m->emit_cb(bytes, n, is_raw, m->user);
 }
 
@@ -385,8 +388,10 @@ enum step_result {
 
 static void temit(struct md_renderer *m, const char *s, size_t n)
 {
-    if (n)
+    if (n) {
+        m->at_blank = 0;
         m->emit_cb(s, n, 0, m->user);
+    }
 }
 
 static void temit_raw(struct md_renderer *m, const char *s)
@@ -468,6 +473,9 @@ static enum step_result step_in_code_fence(struct md_renderer *m, struct buf *w,
         }
     }
     emit_text(m, &c, 1);
+    /* An empty code line shows as a blank line. */
+    if (c == '\n' && m->at_line_start)
+        m->at_blank = 1;
     m->at_line_start = (c == '\n');
     (*i)++;
     return STEP_ADVANCED;
@@ -540,12 +548,11 @@ static enum step_result step_line_start(struct md_renderer *m, struct buf *w, si
         (*i)++;
         return STEP_ADVANCED;
     }
-    m->at_blank = 0;
-
     /* Pay the heading's blank-line debt before this line's first output. */
     if (m->pending_heading_blank) {
         m->pending_heading_blank = 0;
         emit_text(m, "\n", 1);
+        m->at_blank = 1;
     }
 
     if (c == '`') {
@@ -579,6 +586,9 @@ static enum step_result step_line_start(struct md_renderer *m, struct buf *w, si
         if (*i + level >= w->len)
             return STEP_DEFER;
         if (w->data[*i + level] == ' ' && level >= 1) {
+            /* Models often omit the blank line above a heading; output just starting needs none. */
+            if (!m->at_blank)
+                emit_text(m, "\n", 1);
             open_heading(m);
             *i += level + 1;
             m->at_line_start = 0;

@@ -108,8 +108,11 @@ static void wrap_flush_range(struct md_wrap *w, const struct md_wrap_context *ct
 
 /* Derive continuation indent from leading spaces and an optional list marker. SGR runs may surround
  * the marker; leading spaces are capped at eight cells. */
-static int compute_indent_cells(const struct md_wrap *w)
+static int compute_indent_cells(const struct md_wrap *w, const struct md_wrap_context *ctx)
 {
+    /* Heading text is never a list item, even when it starts like one. */
+    if (ctx->in_heading)
+        return 0;
     size_t i = 0;
     /* Skip a style opener before leading spaces. */
     while (i < w->row_buf.len && w->row_meta.data[i] == 1)
@@ -175,12 +178,46 @@ static void wrap_emit_indent(const struct md_wrap_context *ctx, int n)
     }
 }
 
+/* Eager post-break SGRs changed terminal state; restore the snapshot before replay, and before
+ * the indent so an open underline cannot paint its blank cells. In unstyled mode, emitting a closer
+ * would clobber the caller. */
+static void restore_snapshot_styles(const struct md_wrap *w, const struct md_wrap_context *ctx)
+{
+    if (!ctx->styled)
+        return;
+    const struct {
+        int now, snap;
+        const char *open, *close;
+    } styles[] = {
+        {ctx->in_bold, w->snap_in_bold, ANSI_BOLD, ANSI_BOLD_OFF},
+        {ctx->in_italic, w->snap_in_italic, ANSI_ITALIC, ANSI_ITALIC_OFF},
+        {ctx->in_inline_code, w->snap_in_inline_code, theme_open(THEME_CODE_INLINE),
+         theme_close(THEME_CODE_INLINE)},
+        {ctx->in_link, w->snap_in_link, theme_open(THEME_LINK), theme_close(THEME_LINK)},
+    };
+    size_t count = sizeof(styles) / sizeof(styles[0]);
+    int closed = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (styles[i].now && !styles[i].snap) {
+            ctx->emit(styles[i].close, strlen(styles[i].close), 1, ctx->user);
+            closed = 1;
+        }
+    }
+    /* Closers can reset the heading's bold or color, so restore it before reopening spans. */
+    if (closed && ctx->in_heading)
+        ctx->emit(theme_open(THEME_HEADING), strlen(theme_open(THEME_HEADING)), 1, ctx->user);
+    for (size_t i = 0; i < count; i++) {
+        if (!styles[i].now && styles[i].snap)
+            ctx->emit(styles[i].open, strlen(styles[i].open), 1, ctx->user);
+    }
+}
+
 /* Erase the eagerly emitted partial word, start a continuation row, and replay it from the shadow
  * buffer without the break-space. */
 static void wrap_break(struct md_wrap *w, const struct md_wrap_context *ctx)
 {
     if (!w->indent_locked) {
-        w->indent_cells = compute_indent_cells(w);
+        w->indent_cells = compute_indent_cells(w, ctx);
         w->indent_locked = 1;
     }
     /* col is before the new codepoint; last_break_col is after the space. */
@@ -192,28 +229,7 @@ static void wrap_break(struct md_wrap *w, const struct md_wrap_context *ctx)
         ctx->emit(ANSI_ERASE_LINE, sizeof(ANSI_ERASE_LINE) - 1, 1, ctx->user);
     }
     ctx->emit("\n", 1, 0, ctx->user);
-    /* Eager post-break SGRs changed terminal state; restore the snapshot before replay, and
-     * before the indent so an open underline cannot paint its blank cells. In unstyled mode,
-     * emitting a closer would clobber the caller. */
-    if (ctx->styled) {
-        if (ctx->in_bold != w->snap_in_bold) {
-            const char *sgr = w->snap_in_bold ? ANSI_BOLD : ANSI_BOLD_OFF;
-            ctx->emit(sgr, strlen(sgr), 1, ctx->user);
-        }
-        if (ctx->in_italic != w->snap_in_italic) {
-            const char *sgr = w->snap_in_italic ? ANSI_ITALIC : ANSI_ITALIC_OFF;
-            ctx->emit(sgr, strlen(sgr), 1, ctx->user);
-        }
-        if (ctx->in_inline_code != w->snap_in_inline_code) {
-            const char *sgr = w->snap_in_inline_code ? theme_open(THEME_CODE_INLINE)
-                                                     : theme_close(THEME_CODE_INLINE);
-            ctx->emit(sgr, strlen(sgr), 1, ctx->user);
-        }
-        if (ctx->in_link != w->snap_in_link) {
-            const char *sgr = w->snap_in_link ? theme_open(THEME_LINK) : theme_close(THEME_LINK);
-            ctx->emit(sgr, strlen(sgr), 1, ctx->user);
-        }
-    }
+    restore_snapshot_styles(w, ctx);
     wrap_emit_indent(ctx, w->indent_cells);
     /* Skip the break-space and replay content with interleaved escapes. */
     size_t shift = (size_t)w->last_break_byte + 1;
@@ -275,7 +291,7 @@ static void wrap_consume_codepoint(struct md_wrap *w, const struct md_wrap_conte
             size_t new_break = w->row_buf.len - 1;
             if (w->last_break_byte < 0 && !w->indent_locked) {
                 /* Detect indent before trimming the original line prefix. */
-                w->indent_cells = compute_indent_cells(w);
+                w->indent_cells = compute_indent_cells(w, ctx);
                 w->indent_locked = 1;
             }
             /* Retain only the break-space and later bytes needed for replay. */
