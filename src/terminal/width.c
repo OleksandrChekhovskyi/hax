@@ -59,6 +59,41 @@ int reflow_physical_rows(const int *row_widths, int count, int terminal_cols)
     return physical_rows;
 }
 
+size_t styled_text_rows(const char *text, size_t len, int terminal_cols)
+{
+    size_t cols = (size_t)terminal_cols;
+    size_t rows = 0;
+    size_t row_rows = 1; /* physical rows the current row has wrapped onto so far */
+    size_t col = 0;
+    size_t offset = 0;
+    while (offset < len) {
+        unsigned char byte = (unsigned char)text[offset];
+        if (byte == '\n') {
+            rows += row_rows;
+            row_rows = 1;
+            col = 0;
+            offset++;
+        } else if (byte == 0x1b) {
+            offset += escape_sequence_len(text + offset, len - offset);
+        } else {
+            size_t bytes;
+            int width = utf8_codepoint_cells(text, len, offset, &bytes);
+            /* An unprintable codepoint is assumed to show as one replacement cell. */
+            size_t cells = width < 0 ? 1 : (size_t)width;
+            /* A wide glyph that does not fit in the cells left moves whole onto the next row. */
+            if (col + cells > cols) {
+                row_rows++;
+                col = 0;
+            }
+            col += cells;
+            offset += bytes ? bytes : 1;
+        }
+    }
+    if (col > 0)
+        rows += row_rows;
+    return rows;
+}
+
 int clip_styled_row(struct buf *out, const char *row, size_t len, int max_cells, int use_utf8)
 {
     int cells = 0;

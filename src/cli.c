@@ -67,8 +67,8 @@ static const struct help_option {
      "every provider with credentials that reports usage."},
     {"--md[=WHEN] [FILE]",
      "Print a Markdown file, or piped stdin, and exit: formatted as in the REPL on a terminal, "
-     "unchanged when piped or redirected. --md=always formats it wherever it goes, as for "
-     "less -R."},
+     "with long documents paged; unchanged when piped or redirected. --md=always formats it "
+     "wherever it goes, as for less -R."},
     {"-h, --help", "Show this help and exit."},
     {"-v, --version", "Show version and exit."},
 };

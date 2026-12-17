@@ -27,6 +27,12 @@ int display_width(void);
  * positive. */
 int reflow_physical_rows(const int *row_widths, int count, int terminal_cols);
 
+/* Physical rows that styled text, as written to a terminal of terminal_cols columns, occupies: each
+ * newline-terminated row wraps at that width, escape sequences take no cells, and empty rows still
+ * take one. A final row without a newline counts only when it shows something. terminal_cols must
+ * be positive. */
+size_t styled_text_rows(const char *text, size_t len, int terminal_cols);
+
 struct buf;
 
 /* Append row, trusted styled text without line endings, clipped to max_cells terminal cells so it

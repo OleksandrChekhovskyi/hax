@@ -8,12 +8,15 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <sys/wait.h> // IWYU pragma: keep
 
 #include "diag.h"
 #include "render/ctrl_strip.h"
 #include "render/markdown.h"
 #include "render/md_print.h"
 #include "system/fd.h"
+#include "system/spawn.h"
+#include "terminal/pager.h"
 #include "terminal/theme.h"
 #include "terminal/width.h"
 #include "text/utf8_sanitize.h"
@@ -47,6 +50,79 @@ static int is_blank(const char *s, size_t n)
     return 1;
 }
 
+/* Whether the document is paged: it leaves no row free below it on the terminal, where the shell
+ * prompt goes next. A dumb terminal cannot run a pager, and without a controlling terminal one
+ * cannot read keys: less would show the first screen and quit. */
+static int should_page(const char *formatted, size_t len)
+{
+    const char *terminal_type = getenv("TERM");
+    if (terminal_type && strcmp(terminal_type, "dumb") == 0)
+        return 0;
+    int keyboard = open("/dev/tty", O_RDONLY | O_CLOEXEC);
+    if (keyboard < 0)
+        return 0;
+    close(keyboard);
+    size_t screen_rows = (size_t)term_height();
+    return styled_text_rows(formatted, len, term_width()) >= screen_rows;
+}
+
+/* The reason follows the document, as printed first it would scroll out of view. */
+static void print_without_pager(const char *formatted, size_t len, const char *reason)
+{
+    fwrite(formatted, 1, len, stdout);
+    fflush(stdout);
+    hax_warn("%s", reason);
+}
+
+static void page(const char *formatted, size_t len)
+{
+    /* git's choice when $LESS is unset: quit at once should the document fit after all (F), show
+     * styling (R), and keep the last screen in view on quitting rather than restore the one from
+     * before (X). */
+    setenv("LESS", "FRX", 0);
+    struct spawn_pipe pager;
+    char *error = NULL;
+    if (pager_open(&pager, &error) < 0) {
+        print_without_pager(formatted, len, error);
+        free(error);
+        return;
+    }
+    /* Quitting the pager before the end makes the rest of the write fail, which needs no report. */
+    fwrite(formatted, 1, len, pager.stream);
+    int status = spawn_pipe_close(&pager);
+    /* POSIX shell statuses for a command that could not run. pager_open checks only that the
+     * command resolves, not that it runs, as a wrapper script for a missing pager does not. */
+    if (status >= 0 && WIFEXITED(status) &&
+        (WEXITSTATUS(status) == 126 || WEXITSTATUS(status) == 127))
+        print_without_pager(formatted, len, "the pager failed to start");
+}
+
+/* Format the document into an allocated buffer, held whole so its height can decide on paging.
+ * Returns -1 with errno set, and nothing to free, when the buffer cannot hold it. */
+static int format_for_terminal(const char *text, size_t len, char **formatted,
+                               size_t *formatted_len)
+{
+    *formatted = NULL;
+    FILE *out = open_memstream(formatted, formatted_len);
+    if (!out)
+        return -1;
+    /* A blank line on each side sets the document apart from the prompt and the output around
+     * it. */
+    int padded = !is_blank(text, len);
+    if (padded)
+        fputc('\n', out);
+    md_print(out, text, len, md_cols());
+    if (padded)
+        fputc('\n', out);
+    int failed = ferror(out);
+    if (fclose(out) != 0 || failed) {
+        free(*formatted);
+        *formatted = NULL;
+        return -1;
+    }
+    return 0;
+}
+
 static int print_formatted(int fd, const char *name)
 {
     size_t len = 0;
@@ -63,18 +139,25 @@ static int print_formatted(int fd, const char *name)
     }
     /* A preset's own tint marks its model's replies, and this document is not one. */
     theme_tint_ignore_preset();
-    /* A pipe has no edge to keep a column clear of, so its width is the setting alone. */
-    int to_terminal = isatty(STDOUT_FILENO);
-    int width = to_terminal ? md_cols() : display_width();
-    /* On a terminal, a blank line on each side sets the document apart from the prompt and the
-     * output around it. */
-    int padded = to_terminal && !is_blank(text, len);
-    if (padded)
-        fputc('\n', stdout);
-    md_print(stdout, text, len, width);
-    if (padded)
-        fputc('\n', stdout);
+    if (!isatty(STDOUT_FILENO)) {
+        /* A pipe has no edge to keep a column clear of, so its width is the setting alone. */
+        md_print(stdout, text, len, display_width());
+        free(text);
+        return 0;
+    }
+    char *formatted = NULL;
+    size_t formatted_len = 0;
+    int formatted_ok = format_for_terminal(text, len, &formatted, &formatted_len) == 0;
     free(text);
+    if (!formatted_ok) {
+        hax_err("cannot format %s: %s", name, strerror(errno));
+        return 1;
+    }
+    if (should_page(formatted, formatted_len))
+        page(formatted, formatted_len);
+    else
+        fwrite(formatted, 1, formatted_len, stdout);
+    free(formatted);
     return 0;
 }
 

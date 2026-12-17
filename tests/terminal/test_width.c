@@ -72,6 +72,27 @@ static void test_reflow_physical_rows(void)
     EXPECT(reflow_physical_rows(NULL, 0, 80) == 0);
 }
 
+static void test_styled_text_rows(void)
+{
+    /* Escapes take no cells, so styling does not push a fitting row onto a second one. */
+    static const char styled[] = "\x1b[1mabcd\x1b[0m\n";
+    EXPECT(styled_text_rows(styled, sizeof(styled) - 1, 4) == 1);
+
+    /* Rows wrap at the width, and an empty row still takes one. */
+    EXPECT(styled_text_rows("abcde\n\nab\n", 10, 4) == 4);
+
+    /* Wide characters take two cells each, and one that would straddle the edge moves whole onto
+     * the next row: five take three rows of five cells, not two. */
+    EXPECT(styled_text_rows("\xe6\xbc\xa2\xe6\xbc\xa2\xe6\xbc\xa2\n", 10, 4) == 2);
+    static const char wide[] = "\xe6\xbc\xa2\xe6\xbc\xa2\xe6\xbc\xa2\xe6\xbc\xa2\xe6\xbc\xa2\n";
+    EXPECT(styled_text_rows(wide, sizeof(wide) - 1, 5) == 3);
+
+    /* A final row without a newline counts only when it shows something. */
+    EXPECT(styled_text_rows("ab\ncd", 5, 4) == 2);
+    EXPECT(styled_text_rows("ab\n\x1b[0m", 7, 4) == 1);
+    EXPECT(styled_text_rows("", 0, 4) == 0);
+}
+
 static void test_clip_styled_row(void)
 {
     struct buf out;
@@ -103,6 +124,7 @@ int main(void)
     test_display_width_auto();
     test_display_width_env_override();
     test_reflow_physical_rows();
+    test_styled_text_rows();
     test_clip_styled_row();
 
     T_REPORT();

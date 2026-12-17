@@ -12,6 +12,7 @@ import resource
 import select
 import subprocess
 import time
+from pathlib import Path
 
 import harness
 
@@ -83,6 +84,118 @@ def test_terminal_sets_document_apart() -> None:
     harness.expect(plain == "\nTitle\n\ntext\n\n", f"one blank line on each side: {plain!r}")
     status, printed = harness.run_on_pty(["--md", "empty.md"], "", "xterm-256color", home, workdir)
     harness.expect(status == 0 and printed == "", f"an empty document prints nothing: {printed!r}")
+
+
+def install_pager(workdir: Path) -> Path:
+    """A pager that records the LESS it was given and the text it reads, in the work directory."""
+    pager = workdir / "pager"
+    pager.write_text('#!/bin/sh\necho "${LESS-unset}" >pager-env\ncat >paged\n')
+    pager.chmod(0o755)
+    return pager
+
+
+def items(count: int) -> str:
+    return "".join(f"- item {number}\n" for number in range(1, count + 1))
+
+
+def test_tall_document_opens_in_pager() -> None:
+    """On a terminal, a document taller than the window goes to $PAGER, still wrapped to the
+    terminal's width rather than a pipe's, and with git's LESS=FRX unless LESS is set."""
+    home, workdir = harness.make_home()
+    pager = install_pager(workdir)
+    (workdir / "tall.md").write_text(DOCUMENT + "\n" + items(20))
+    for less, recorded in ((None, "FRX"), ("-S", "-S")):
+        for record in ("paged", "pager-env"):
+            (workdir / record).unlink(missing_ok=True)
+        extra_env = {"PAGER": str(pager), **({"LESS": less} if less else {})}
+        term = harness.Terminal(
+            "",
+            args=["--md", "tall.md"],
+            home=home,
+            workdir=workdir,
+            extra_env=extra_env,
+            size=(40, 12),
+        )
+        harness.expect(term.wait_exit() == 0, "the run exits 0")
+        harness.expect("item" not in term.screen(), "the document is not printed directly")
+        paged = re.sub(r"\x1b\[[0-9;]*m", "", (workdir / "paged").read_text())
+        harness.expect(
+            "Some bold text with code that wraps\npast the edge." in paged
+            and "\u2022 item 20" in paged,
+            f"the pager gets the document as formatted for the terminal: {paged!r}",
+        )
+        harness.expect(
+            (workdir / "pager-env").read_text() == recorded + "\n",
+            f"the pager runs with LESS={recorded}",
+        )
+
+
+def test_document_that_fits_prints_directly() -> None:
+    """A document that leaves the bottom row free for the shell prompt prints directly; one row
+    more and it opens in the pager. The blank lines around it count."""
+    home, workdir = harness.make_home()
+    pager = install_pager(workdir)
+    (workdir / "fits.md").write_text(items(5))
+    (workdir / "tall.md").write_text(items(6))
+    for name, paged in (("fits.md", False), ("tall.md", True)):
+        term = harness.Terminal(
+            "",
+            args=["--md", name],
+            home=home,
+            workdir=workdir,
+            extra_env={"PAGER": str(pager)},
+            size=(40, 8),
+        )
+        harness.expect(term.wait_exit() == 0, f"{name} exits 0")
+        harness.expect((workdir / "paged").exists() == paged, f"{name} paged: {paged}")
+        harness.expect(("item 5" in term.screen()) != paged, f"{name} printed: {not paged}")
+
+
+def test_unusable_pager_prints_directly() -> None:
+    """A $PAGER that is missing or fails to start is reported, and the document is printed
+    directly instead, with the report after it, where it stays in view."""
+    home, workdir = harness.make_home()
+    (workdir / "tall.md").write_text(items(20))
+    # A wrapper for a pager that is not installed resolves, then fails to run it.
+    broken = workdir / "broken-pager"
+    broken.write_text('#!/bin/sh\nexec /nonexistent/pager "$@"\n')
+    broken.chmod(0o755)
+    for pager, report in (
+        ("/nonexistent/pager", "$PAGER (/nonexistent/pager) not found"),
+        (str(broken), "the pager failed to start"),
+    ):
+        term = harness.Terminal(
+            "",
+            args=["--md", "tall.md"],
+            home=home,
+            workdir=workdir,
+            extra_env={"PAGER": pager},
+            size=(60, 12),
+        )
+        harness.expect(term.wait_exit() == 0, f"the run with PAGER={pager} exits 0")
+        term.wait_for("item 20")
+        term.wait_for(report)
+
+
+def test_no_controlling_terminal_prints_directly() -> None:
+    """Without a controlling terminal a pager cannot read keys, so a tall document prints directly
+    even with stdout on a terminal: less would show one screen and quit, dropping the rest."""
+    home, workdir = harness.make_home()
+    pager = install_pager(workdir)
+    # Taller than the 24 rows assumed for a terminal that reports no size.
+    (workdir / "tall.md").write_text(items(30))
+    status, printed = harness.run_on_pty(
+        ["--md", "tall.md"],
+        "",
+        "xterm-256color",
+        home,
+        workdir,
+        extra_env={"PAGER": str(pager)},
+        new_session=True,
+    )
+    harness.expect(status == 0, "the run exits 0")
+    harness.expect("item 30" in printed, f"the whole document is printed: {printed!r}")
+    harness.expect(not (workdir / "paged").exists(), "the pager is not started")
 
 
 def test_pipe_gets_input_unchanged() -> None:

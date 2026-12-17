@@ -83,7 +83,9 @@ def hermetic_env(home: Path) -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(("HAX_", "XDG_")) and not key.endswith("_API_KEY")
+        if not key.startswith(("HAX_", "XDG_"))
+        and not key.endswith("_API_KEY")
+        and key not in ("PAGER", "LESS")
     }
     env["HOME"] = str(home)
     # Never fork real power-management helpers (caffeinate / systemd-inhibit).
@@ -178,20 +180,24 @@ def run_on_pty(
     term: str,
     home: Path | None = None,
     workdir: Path | None = None,
+    extra_env: dict[str, str] | None = None,
+    new_session: bool = False,
 ) -> tuple[int, str]:
     """Run hax with stdout on a pseudo-terminal with the given TERM, returning its exit status and
     the exact text it printed there, which a Terminal's screen cannot show: tmux sets its own TERM
-    in a pane, and a screen does not tell trailing blank rows from empty ones."""
+    in a pane, and a screen does not tell trailing blank rows from empty ones. `new_session` starts
+    hax in a session of its own, without a controlling terminal."""
     if home is None or workdir is None:
         home, workdir = make_home()
     controller, terminal = os.openpty()
     proc = subprocess.Popen(
         [str(hax_binary()), *args],
         cwd=workdir,
-        env=mock_env(home, mock_script, {"TERM": term}),
+        env=mock_env(home, mock_script, {"TERM": term, **(extra_env or {})}),
         stdin=subprocess.DEVNULL,
         stdout=terminal,
         stderr=subprocess.DEVNULL,
+        start_new_session=new_session,
     )
     # The terminal side stays open here until hax exits: macOS discards output still unread when
     # the last descriptor for it closes, which a quick run would race.
