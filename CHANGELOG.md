@@ -51,6 +51,7 @@ notes (see [docs/releasing.md](docs/releasing.md)).
   Piped or redirected output stays unformatted, and the `markdown` setting turns formatting off.
 - `hax -p` prints the session id on its own line below the banner, so the banner no longer wraps
   on common terminal widths with long model names.
+- Markdown dividers (`---`) show as a short dim rule, which is easier to spot than the dots before.
 
 ### Fixed
 

@@ -15,25 +15,24 @@
  * canonical ANSI_* sequences (single source of truth in terminal/ansi.h);
  * the rest are content glyphs the renderer emits, which aren't ANSI
  * escapes so they have no ANSI_* equivalent. */
-#define DIM      ANSI_DIM                        /* \x1b[2m */
-#define OFF      ANSI_BOLD_OFF                   /* \x1b[22m — SGR 22 closes bold AND dim */
-#define BLD      ANSI_BOLD                       /* \x1b[1m */
-#define ITAL     ANSI_ITALIC                     /* \x1b[3m */
-#define ITAL_OFF ANSI_ITALIC_OFF                 /* \x1b[23m */
-#define CODE     ANSI_CYAN                       /* \x1b[36m — inline code span */
-#define CODE_OFF ANSI_FG_DEFAULT                 /* \x1b[39m */
-#define LNK      ANSI_UNDERLINE                  /* \x1b[4m — bare URL (ansi theme) */
-#define LNK_OFF  ANSI_UNDERLINE_OFF              /* \x1b[24m */
-#define ERASE    ANSI_ERASE_LINE                 /* \x1b[K */
-#define CUB(n)   "\x1b[" #n "D"                  /* cursor back n columns (retro-wrap) */
-#define BUL      DIM "\xe2\x80\xa2 " OFF         /* dim "• " bullet */
-#define DOT      "\xc2\xb7"                      /* · middle dot (divider) */
-#define EMD      "\xe2\x80\x94"                  /* — em dash */
-#define DINKUS   DIM DOT "   " DOT "   " DOT OFF /* 3-dot divider (wide/unlimited width) */
-#define HL       "\xe2\x94\x80"                  /* ─ table rule */
-#define VB       "\xe2\x94\x82"                  /* │ table column separator */
-#define CR       "\xe2\x94\xbc"                  /* ┼ table underline crossing */
-#define TSEP     " " DIM VB OFF " "              /* dim " │ " column separator */
+#define DIM      ANSI_DIM                /* \x1b[2m */
+#define OFF      ANSI_BOLD_OFF           /* \x1b[22m — SGR 22 closes bold AND dim */
+#define BLD      ANSI_BOLD               /* \x1b[1m */
+#define ITAL     ANSI_ITALIC             /* \x1b[3m */
+#define ITAL_OFF ANSI_ITALIC_OFF         /* \x1b[23m */
+#define CODE     ANSI_CYAN               /* \x1b[36m — inline code span */
+#define CODE_OFF ANSI_FG_DEFAULT         /* \x1b[39m */
+#define LNK      ANSI_UNDERLINE          /* \x1b[4m — bare URL (ansi theme) */
+#define LNK_OFF  ANSI_UNDERLINE_OFF      /* \x1b[24m */
+#define ERASE    ANSI_ERASE_LINE         /* \x1b[K */
+#define CUB(n)   "\x1b[" #n "D"          /* cursor back n columns (retro-wrap) */
+#define BUL      DIM "\xe2\x80\xa2 " OFF /* dim "• " bullet */
+#define EMD      "\xe2\x80\x94"          /* — em dash */
+#define HRULE    DIM "--------" OFF      /* thematic break divider */
+#define HL       "\xe2\x94\x80"          /* ─ table rule */
+#define VB       "\xe2\x94\x82"          /* │ table column separator */
+#define CR       "\xe2\x94\xbc"          /* ┼ table underline crossing */
+#define TSEP     " " DIM VB OFF " "      /* dim " │ " column separator */
 
 /* Capture md_renderer output into a buf so tests can compare bytes. The
  * is_raw flag distinguishes ANSI escapes from content for downstream
@@ -1402,7 +1401,7 @@ static void test_eof_thematic_no_trailing_newline(void)
      * a valid thematic break and renders as the dim divider — same as when
      * it has a trailing newline (no EOF-only literal inconsistency). */
     char *got = render_one("section\n---");
-    EXPECT_STR_EQ(got, "section\n" DINKUS "\n");
+    EXPECT_STR_EQ(got, "section\n" HRULE "\n");
     free(got);
 }
 
@@ -1420,14 +1419,14 @@ static void test_eof_setext_h2_no_trailing_newline(void)
      * render setext, so it becomes the dim divider — matching the streaming
      * path for `Heading\n-----\n`. */
     char *got = render_one("Heading\n-----");
-    EXPECT_STR_EQ(got, "Heading\n" DINKUS "\n");
+    EXPECT_STR_EQ(got, "Heading\n" HRULE "\n");
     free(got);
 }
 
 static void test_eof_thematic_spaced_no_trailing_newline(void)
 {
     char *got = render_one("section\n_ _ _");
-    EXPECT_STR_EQ(got, "section\n" DINKUS "\n");
+    EXPECT_STR_EQ(got, "section\n" HRULE "\n");
     free(got);
 }
 
@@ -1436,7 +1435,7 @@ static void test_eof_bare_thematic_no_trailing_newline(void)
     /* Input that is *only* a thematic break (no preceding line) and ends
      * without a newline still renders as the divider, not literal dashes. */
     char *got = render_one("---");
-    EXPECT_STR_EQ(got, DINKUS "\n");
+    EXPECT_STR_EQ(got, HRULE "\n");
     free(got);
 }
 
@@ -1444,9 +1443,9 @@ static void test_crlf_thematic_break(void)
 {
     /* CRLF line endings — \r before \n in the marker line must be
      * treated as whitespace by the soft-break thematic scan, so
-     * the marker is recognized and rendered as a dinkus. */
+     * the marker is recognized and rendered as a divider. */
     char *got = render_one("section\n---\r\nnext");
-    EXPECT_STR_EQ(got, "section\n" DIM "\xc2\xb7   \xc2\xb7   \xc2\xb7" OFF "\nnext");
+    EXPECT_STR_EQ(got, "section\n" HRULE "\nnext");
     free(got);
 }
 
@@ -1865,9 +1864,9 @@ static void test_line_start_indented_fence(void)
 static void test_line_start_indented_thematic(void)
 {
     /* Thematic breaks are CommonMark-equivalent under leading spaces —
-     * the marker line is normalized and rendered as a dim dinkus. */
+     * the marker line is normalized and rendered as a divider. */
     char *got = render_one("  ---\nbody");
-    EXPECT_STR_EQ(got, DIM "\xc2\xb7   \xc2\xb7   \xc2\xb7" OFF "\nbody");
+    EXPECT_STR_EQ(got, HRULE "\nbody");
     free(got);
 }
 
@@ -1921,16 +1920,16 @@ static void test_hard_break_table_preserves_continuation_indent(void)
 static void test_hard_break_thematic_dashes(void)
 {
     /* `---` / `***` / `___` is a thematic break — rendered as a dim
-     * dinkus on its own line. */
+     * divider on its own line. */
     char *got = render_one("section\n---\nnext bit");
-    EXPECT_STR_EQ(got, "section\n" DIM "\xc2\xb7   \xc2\xb7   \xc2\xb7" OFF "\nnext bit");
+    EXPECT_STR_EQ(got, "section\n" HRULE "\nnext bit");
     free(got);
 }
 
 static void test_hard_break_thematic_stars(void)
 {
     char *got = render_one("section\n***\nnext bit");
-    EXPECT_STR_EQ(got, "section\n" DIM "\xc2\xb7   \xc2\xb7   \xc2\xb7" OFF "\nnext bit");
+    EXPECT_STR_EQ(got, "section\n" HRULE "\nnext bit");
     free(got);
 }
 
@@ -1946,25 +1945,25 @@ static void test_hard_break_setext_h1_underline(void)
 static void test_hard_break_spaced_thematic_underscores(void)
 {
     /* CommonMark allows whitespace between thematic markers:
-     * `_ _ _` is a thematic break — rendered as a dim dinkus. */
+     * `_ _ _` is a thematic break — rendered as a divider. */
     char *got = render_one("section\n_ _ _\nnext");
-    EXPECT_STR_EQ(got, "section\n" DIM "\xc2\xb7   \xc2\xb7   \xc2\xb7" OFF "\nnext");
+    EXPECT_STR_EQ(got, "section\n" HRULE "\nnext");
     free(got);
 }
 
 static void test_hard_break_spaced_thematic_stars(void)
 {
     /* `* * *` is recognized as a thematic break (spaced markers with
-     * 3+ instances) and rendered as a dim dinkus. */
+     * 3+ instances) and rendered as a divider. */
     char *got = render_one("section\n* * *\nnext");
-    EXPECT_STR_EQ(got, "section\n" DIM "\xc2\xb7   \xc2\xb7   \xc2\xb7" OFF "\nnext");
+    EXPECT_STR_EQ(got, "section\n" HRULE "\nnext");
     free(got);
 }
 
 static void test_hard_break_thematic_underscores(void)
 {
     char *got = render_one("section\n___\nnext bit");
-    EXPECT_STR_EQ(got, "section\n" DIM "\xc2\xb7   \xc2\xb7   \xc2\xb7" OFF "\nnext bit");
+    EXPECT_STR_EQ(got, "section\n" HRULE "\nnext bit");
     free(got);
 }
 
@@ -2985,21 +2984,19 @@ static void test_link_unstyled_mode_no_escapes(void)
     free(got);
 }
 
-/* ---------- thematic break (dinkus) ---------- */
+/* ---------- thematic break ---------- */
 
-static void test_dinkus_renders_three_dots(void)
+static void test_divider_is_a_short_dim_rule(void)
 {
     char *got = render_wrap("a\n\n---\n\nb", 40);
-    EXPECT_STR_EQ(got, "a\n\n" DINKUS "\n\nb");
+    EXPECT_STR_EQ(got, "a\n\n" HRULE "\n\nb");
     free(got);
 }
 
-static void test_dinkus_shrinks_on_narrow_width(void)
+static void test_divider_shrinks_on_narrow_width(void)
 {
-    /* Three dots + two 3-space gaps need 9 cells; at width 5 it drops to
-     * two dots (1 + 3 + 1 = 5) so the divider never wraps. */
     char *got = render_wrap("a\n\n***\n\nb", 5);
-    EXPECT_STR_EQ(got, "a\n\n" DIM DOT "   " DOT OFF "\n\nb");
+    EXPECT_STR_EQ(got, "a\n\n" DIM "-----" OFF "\n\nb");
     free(got);
 }
 
@@ -3504,8 +3501,8 @@ int main(void)
     test_link_pending_wrap_indent_not_underlined();
     test_link_unstyled_mode_no_escapes();
 
-    test_dinkus_renders_three_dots();
-    test_dinkus_shrinks_on_narrow_width();
+    test_divider_is_a_short_dim_rule();
+    test_divider_shrinks_on_narrow_width();
 
     test_wrap_no_escapes_when_break_at_budget_edge();
     test_wrap_no_autowrap_when_sgr_after_held_space();

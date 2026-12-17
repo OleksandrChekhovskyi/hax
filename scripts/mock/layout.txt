@@ -164,9 +164,9 @@ text - **First item** with a header line  \n  a label line  \n  and a longer exp
 usage in=1040 out=120
 end-turn
 
-# Turn 23: thematic break becomes a short spaced-dot divider.
+# Turn 23: thematic break becomes a short dim dash rule.
 text Above the divider — a short intro paragraph before the section break.
-text \n\n---\n\nBelow the divider — the rule should be a short dim row of spaced dots, with one blank line of separation on each side.
+text \n\n---\n\nBelow the divider — the rule should be a short dim row of dashes, with one blank line of separation on each side.
 usage in=980 out=40
 end-turn
 

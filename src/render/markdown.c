@@ -378,10 +378,10 @@ enum step_result {
 
 /* ---------- thematic breaks ---------- */
 
-/* Spaced dots distinguish model-authored dividers from solid system rules. */
-#define HRULE_DOT_GAP 3              /* spaces between divider dots */
-#define GLYPH_DOT     "\xc2\xb7"     /* · middle dot — model divider */
-#define GLYPH_BULLET  "\xe2\x80\xa2" /* • list marker */
+/* Short and dashed, so a divider does not compete with the text or pass for one of hax's own solid
+ * rules. */
+#define HRULE_WIDTH  8
+#define GLYPH_BULLET "\xe2\x80\xa2" /* • list marker */
 
 static void temit(struct md_renderer *m, const char *s, size_t n)
 {
@@ -395,29 +395,14 @@ static void temit_raw(struct md_renderer *m, const char *s)
         m->emit_cb(s, strlen(s), 1, m->user);
 }
 
-static void temit_spaces(struct md_renderer *m, int n)
-{
-    static const char SP[] = "                                ";
-    while (n > 0) {
-        int k = n > 32 ? 32 : n;
-        temit(m, SP, (size_t)k);
-        n -= k;
-    }
-}
-
-/* Drop dots as needed to keep the divider on one line. */
 static void render_hrule(struct md_renderer *m)
 {
-    int dots = 3;
-    while (md_wrap_width(&m->wrap) > 0 && dots > 1 &&
-           dots + (dots - 1) * HRULE_DOT_GAP > md_wrap_width(&m->wrap))
-        dots--;
+    static const char DASHES[] = "--------";
+    int width = HRULE_WIDTH;
+    if (md_wrap_width(&m->wrap) > 0 && md_wrap_width(&m->wrap) < width)
+        width = md_wrap_width(&m->wrap);
     temit_raw(m, ANSI_DIM);
-    for (int k = 0; k < dots; k++) {
-        if (k)
-            temit_spaces(m, HRULE_DOT_GAP);
-        temit(m, GLYPH_DOT, 2);
-    }
+    temit(m, DASHES, (size_t)width);
     temit_raw(m, ANSI_BOLD_OFF); /* SGR 22 closes dim */
     temit(m, "\n", 1);
 }
