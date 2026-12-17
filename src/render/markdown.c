@@ -55,6 +55,10 @@ struct md_renderer {
     int in_italic;
     int in_link;
 
+    /* `*` or `_`, whichever opened the active span; only the same one closes it. */
+    char bold_marker;
+    char italic_marker;
+
     /* Disables SGR output without disabling style-state tracking. */
     int styled;
 
@@ -78,6 +82,13 @@ struct md_renderer {
     /* Table cells parse inline Markdown without recognizing block constructs. */
     int inline_only;
 
+    /* See md_set_whole_input(). */
+    int whole_input;
+
+    /* Per delimiter run, the input offset up to which a lookahead found no closer: a later opener
+     * of the same kind before it cannot find one either, which keeps lookahead linear. */
+    size_t no_closer_before[4];
+
     /* Prevent inner emphasis from canceling a table cell's outer bold style. */
     int suppress_bold;
 };
@@ -90,6 +101,11 @@ static int is_alnum(char c)
 static int is_space(char c)
 {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
+static int is_ascii_punct(char c)
+{
+    return c > ' ' && c < 0x7f && !is_alnum(c);
 }
 
 #define GLYPH_EM_DASH "\xe2\x80\x94" /* — clause dash */
@@ -314,6 +330,8 @@ static void table_render_inline(void *user, const char *s, size_t n, int bold_ba
     if (!m->styled)
         md_set_styled(sub, 0);
     sub->inline_only = 1;
+    /* A cell renders once the whole table has arrived. */
+    sub->whole_input = 1;
     sub->suppress_bold = bold_base;
     md_feed(sub, s, n);
     md_flush(sub);
@@ -693,6 +711,35 @@ static int can_open_emphasis(char left, char right)
     return !is_alnum(left) && !is_space(right);
 }
 
+/* An underscore inside a word, as in `snake_case`, never closes. A streamed span closes at any
+ * other matching delimiter, as a span left open would style the rest of the paragraph; one opened
+ * after lookahead closes only after text, where the lookahead found its closer. */
+static int can_close_emphasis(char marker, char left, char right, int whole_input)
+{
+    if (marker == '_' && is_alnum(right))
+        return 0;
+    return !whole_input || (left != 0 && !is_space(left));
+}
+
+/* Whether a line of this kind ends the paragraph before it instead of joining it. */
+static int line_starts_block(const struct md_line_info *line)
+{
+    switch (line->kind) {
+    case MD_LINE_BLANK:
+    case MD_LINE_HEADING:
+    case MD_LINE_FENCE:
+    case MD_LINE_THEMATIC:
+    case MD_LINE_BLOCKQUOTE:
+    case MD_LINE_PIPE:
+        return 1;
+    case MD_LINE_BULLET:
+    case MD_LINE_ORDERED:
+        return line->indent_length <= 3;
+    default:
+        return 0;
+    }
+}
+
 /* Return the scheme length at s, 0 when absent, or -1 when more input could still complete one.
  * Schemes are case-insensitive; the URL renders as written. */
 static int link_scheme_length(const char *s, size_t n, int final)
@@ -754,6 +801,100 @@ static size_t link_trim_end(const char *s, size_t start, size_t end)
     return end;
 }
 
+/* Whether a closer for a run of `count` delimiters `c` follows before the paragraph ends, which
+ * `line_is_block` puts at the end of the line. Without one, *scanned is how far the search
+ * reached. */
+static int closer_follows(const char *s, size_t n, char c, size_t count, int line_is_block,
+                          size_t *scanned)
+{
+    size_t k = 0;
+    for (; k < n; k++) {
+        if (s[k] == '\\') {
+            if (k + 1 < n && s[k + 1] != '\n')
+                k++;
+        } else if (s[k] == '`') {
+            /* Inline code ends at its closer or the line's end. */
+            size_t end = k + 1;
+            while (end < n && s[end] != '`' && s[end] != '\n')
+                end++;
+            if (end >= n)
+                break;
+            k = s[end] == '\n' ? end - 1 : end;
+        } else if (s[k] == '\n') {
+            if (line_is_block)
+                break;
+            struct md_line_info line = md_scan_line(s + k + 1, n - k - 1, 1);
+            if (line_starts_block(&line))
+                break;
+        } else if (s[k] == c) {
+            size_t run = 1;
+            while (k + run < n && s[k + run] == c)
+                run++;
+            char right = k + run < n ? s[k + run] : 0;
+            /* A run reads as pairs, then a single delimiter when its length is odd. */
+            if ((count == 2 ? run >= 2 : run % 2 == 1) && k > 0 &&
+                can_close_emphasis(c, s[k - 1], right, 1))
+                return 1;
+            k += run - 1;
+        }
+    }
+    *scanned = k < n ? k : n;
+    return 0;
+}
+
+static int lookahead_finds_closer(struct md_renderer *m, const struct buf *w, size_t start, char c,
+                                  size_t count)
+{
+    size_t *checked = &m->no_closer_before[(c == '_') * 2 + count - 1];
+    if (start < *checked)
+        return 0;
+    size_t scanned;
+    int line_is_block = m->cur_line_is_block || m->in_heading;
+    if (closer_follows(w->data + start, w->len - start, c, count, line_is_block, &scanned))
+        return 1;
+    *checked = start + scanned;
+    return 0;
+}
+
+/* A run of two `*` or `_` toggles bold and a single one italic. A streamed span opens eagerly, as
+ * its closer may not have arrived yet. */
+static enum step_result step_emphasis(struct md_renderer *m, struct buf *w, size_t *i, int final)
+{
+    char c = w->data[*i];
+    size_t remaining = w->len - *i;
+    size_t run = remaining >= 2 && w->data[*i + 1] == c ? 2 : 1;
+    /* The byte after the run decides, and a single delimiter may still become a pair. */
+    if ((remaining < 2 || (run == 2 && remaining < 3)) && !final)
+        return STEP_DEFER;
+
+    char left = *i > 0 ? w->data[*i - 1] : m->prev_byte;
+    char right = *i + run < w->len ? w->data[*i + run] : 0;
+    int bold = run == 2;
+    int active = bold ? m->in_bold : m->in_italic;
+    char *marker = bold ? &m->bold_marker : &m->italic_marker;
+    if (active && *marker == c && can_close_emphasis(c, left, right, m->whole_input)) {
+        if (bold)
+            close_bold(m);
+        else
+            close_italic(m);
+        *i += run;
+        return STEP_ADVANCED;
+    }
+    if (!active && right != 0 && can_open_emphasis(left, right) &&
+        (!m->whole_input || lookahead_finds_closer(m, w, *i + run, c, run))) {
+        if (bold)
+            open_bold(m);
+        else
+            open_italic(m);
+        *marker = c;
+        *i += run;
+        return STEP_ADVANCED;
+    }
+    emit_text(m, w->data + *i, run);
+    *i += run;
+    return STEP_ADVANCED;
+}
+
 static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t *i, int final)
 {
     char c = w->data[*i];
@@ -770,6 +911,10 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
 
     if (c == '\n') {
         if (m->in_heading) {
+            if (m->in_bold)
+                close_bold(m);
+            if (m->in_italic)
+                close_italic(m);
             close_heading(m);
             emit_text(m, "\n", 1);
             m->pending_heading_blank = 1;
@@ -817,16 +962,7 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
             return STEP_ADVANCED;
         }
 
-        int hard = 0;
-        if (line.kind == MD_LINE_BLANK || line.kind == MD_LINE_HEADING ||
-            line.kind == MD_LINE_FENCE || line.kind == MD_LINE_THEMATIC ||
-            line.kind == MD_LINE_BLOCKQUOTE || line.kind == MD_LINE_PIPE)
-            hard = 1;
-        if ((line.kind == MD_LINE_BULLET || line.kind == MD_LINE_ORDERED) &&
-            line.indent_length <= 3)
-            hard = 1;
-        if (m->cur_line_is_block)
-            hard = 1;
+        int hard = line_starts_block(&line) || m->cur_line_is_block;
 
         size_t scan = *i + 1 + line.indent_length;
         int normalize_indent = line.normalize_indent;
@@ -863,71 +999,7 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
         return STEP_ADVANCED;
     }
 
-    if (c == '`') {
-        open_inline_code(m);
-        (*i)++;
-        return STEP_ADVANCED;
-    }
-
-    if (c == '*') {
-        if (remaining >= 2 && w->data[*i + 1] == '*') {
-            if (m->in_bold) {
-                close_bold(m);
-                *i += 2;
-                return STEP_ADVANCED;
-            }
-            if (remaining < 3) {
-                if (!final)
-                    return STEP_DEFER;
-                emit_text(m, "**", 2);
-                *i += 2;
-                return STEP_ADVANCED;
-            }
-            char l = *i > 0 ? w->data[*i - 1] : m->prev_byte;
-            char r = w->data[*i + 2];
-            if (can_open_emphasis(l, r)) {
-                open_bold(m);
-                *i += 2;
-                return STEP_ADVANCED;
-            }
-            emit_text(m, "**", 2);
-            *i += 2;
-            return STEP_ADVANCED;
-        }
-        if (remaining < 2) {
-            if (!final)
-                return STEP_DEFER;
-            /* A lone final star closes active italic but is otherwise literal. */
-            if (m->in_italic)
-                close_italic(m);
-            else
-                emit_text(m, &c, 1);
-            (*i)++;
-            return STEP_ADVANCED;
-        }
-        if (m->in_italic) {
-            close_italic(m);
-            (*i)++;
-            return STEP_ADVANCED;
-        }
-        char l = *i > 0 ? w->data[*i - 1] : m->prev_byte;
-        char r = w->data[*i + 1];
-        if (can_open_emphasis(l, r)) {
-            open_italic(m);
-            (*i)++;
-            return STEP_ADVANCED;
-        }
-        emit_text(m, &c, 1);
-        (*i)++;
-        return STEP_ADVANCED;
-    }
-
-    if (c == '_') {
-        if (m->in_italic) {
-            close_italic(m);
-            (*i)++;
-            return STEP_ADVANCED;
-        }
+    if (c == '\\') {
         if (remaining < 2) {
             if (!final)
                 return STEP_DEFER;
@@ -935,17 +1007,31 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
             (*i)++;
             return STEP_ADVANCED;
         }
-        char l = *i > 0 ? w->data[*i - 1] : m->prev_byte;
-        char r = w->data[*i + 1];
-        if (can_open_emphasis(l, r)) {
-            open_italic(m);
+        char next = w->data[*i + 1];
+        if (next == '\n') {
+            /* A backslash before a line break marks a hard break, as two trailing spaces do. */
+            m->trailing_spaces = 2;
             (*i)++;
+            return STEP_ADVANCED;
+        }
+        if (is_ascii_punct(next)) {
+            emit_text(m, &next, 1);
+            *i += 2;
             return STEP_ADVANCED;
         }
         emit_text(m, &c, 1);
         (*i)++;
         return STEP_ADVANCED;
     }
+
+    if (c == '`') {
+        open_inline_code(m);
+        (*i)++;
+        return STEP_ADVANCED;
+    }
+
+    if (c == '*' || c == '_')
+        return step_emphasis(m, w, i, final);
 
     /* Models write clause dashes without surrounding spaces, which welds both words to the dash in
      * a monospace cell. Space each side the dash crowds, the right one once the next glyph is
@@ -974,10 +1060,11 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
                 return STEP_DEFER;
             if (scheme > 0) {
                 size_t url_end = *i + (size_t)scheme;
-                /* A backtick is never a legal unencoded URL byte; ending there lets an abutting
-                 * inline-code span open normally. */
+                /* Backticks and backslashes are never legal unencoded URL bytes; ending there lets
+                 * an abutting code span or escape take effect. */
                 while (url_end < w->len && !is_space(w->data[url_end]) && w->data[url_end] != '<' &&
-                       w->data[url_end] != '>' && w->data[url_end] != '`')
+                       w->data[url_end] != '>' && w->data[url_end] != '`' &&
+                       w->data[url_end] != '\\')
                     url_end++;
                 if (url_end >= w->len && !final)
                     return STEP_DEFER;
@@ -1007,7 +1094,7 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
     size_t end = *i + 1;
     while (end < w->len) {
         char d = w->data[end];
-        if (d == '\n' || d == '`' || d == '*' || d == '_' || d == GLYPH_EM_DASH[0])
+        if (d == '\n' || d == '`' || d == '*' || d == '_' || d == '\\' || d == GLYPH_EM_DASH[0])
             break;
         /* A word-starting 'h' may open a URL; let the link handler judge it. */
         if ((d == 'h' || d == 'H') && !is_alnum(w->data[end - 1]))
@@ -1057,6 +1144,8 @@ void md_reset(struct md_renderer *m, int wrap_width)
     m->in_bold = 0;
     m->in_italic = 0;
     m->in_link = 0;
+    m->bold_marker = 0;
+    m->italic_marker = 0;
     m->styled = 1;
     m->cur_line_is_block = 0;
     m->pending_heading_blank = 0;
@@ -1082,6 +1171,7 @@ void md_free(struct md_renderer *m)
 static void md_process(struct md_renderer *m, const char *s, size_t n, int final)
 {
     /* Present deferred and new input as one contiguous stream. */
+    memset(m->no_closer_before, 0, sizeof(m->no_closer_before));
     struct buf w;
     buf_init(&w);
     if (m->tail.len) {
@@ -1207,6 +1297,11 @@ void md_set_styled(struct md_renderer *m, int on)
     md_flush(m);
     md_reset(m, md_wrap_width(&m->wrap));
     m->styled = on;
+}
+
+void md_set_whole_input(struct md_renderer *m)
+{
+    m->whole_input = 1;
 }
 
 int md_in_table(const struct md_renderer *m)

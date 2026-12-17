@@ -4,10 +4,10 @@
 
 #include <stddef.h>
 
-/* Pragmatic streaming Markdown renderer, not a CommonMark implementation. Supports emphasis,
- * inline and fenced code, line-start headings and lists, thematic breaks, and leading-pipe GFM
- * tables. Wide tables reflow to bulleted label/value records. Prose newlines normally become
- * spaces; two trailing spaces or a block boundary preserve a hard break.
+/* Streaming terminal renderer for the Markdown that model replies and documents commonly use,
+ * not a full CommonMark implementation: emphasis, escapes, code, headings, lists, thematic breaks,
+ * and leading-pipe GFM tables, which reflow to label/value records when too wide. Prose newlines
+ * become spaces unless a hard break or block boundary keeps them.
  *
  * Parser and style state span feeds, with ambiguous suffixes deferred until more input arrives.
  * Call md_flush at end of turn and md_reset before the next turn. */
@@ -42,6 +42,10 @@ void md_flush(struct md_renderer *m);
  * deferred input under the old setting, then resets parser and wrap state; the caller owns any
  * ANSI_RESET at the seam. Styling is enabled by default. */
 void md_set_styled(struct md_renderer *m, int on);
+
+/* Declare that the next md_feed holds all remaining input, so emphasis opens only where a closer
+ * follows rather than eagerly. Survives md_reset. */
+void md_set_whole_input(struct md_renderer *m);
 
 /* True while a GFM table is buffered for whole-table layout and no rows are emitted. */
 int md_in_table(const struct md_renderer *m);

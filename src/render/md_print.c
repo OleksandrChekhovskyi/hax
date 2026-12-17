@@ -73,6 +73,7 @@ void md_print(FILE *out, const char *text, size_t len, int width)
     struct buf rendered;
     buf_init(&rendered);
     struct md_renderer *md = md_new(append_rendered, &rendered, width);
+    md_set_whole_input(md);
     md_feed(md, document, document_len);
     md_flush(md);
     md_free(md);

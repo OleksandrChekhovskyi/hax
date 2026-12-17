@@ -355,10 +355,24 @@ static void test_literal_pipe_falls_back_losslessly(void)
     EXPECT_STR_EQ(buf_string(&f.wire), code);
     EXPECT_STR_EQ(buf_string(&f.raw), "");
 
+    teardown(&f);
+}
+
+static void test_escaped_pipe_stays_in_its_cell(void)
+{
+    struct fixture f;
+    setup(&f, 40);
+
+    render_table(&f, "| Expr | Meaning |\n|---|---|\n| a \\| b | union |\n");
+    EXPECT(strstr(buf_string(&f.wire), "a | b" TSEP "union\n") != NULL);
+
     reset(&f, 40);
-    const char *escaped = "| Expr | Meaning |\n|---|---|\n| a \\| b | union |\n";
-    render_table(&f, escaped);
-    EXPECT_STR_EQ(buf_string(&f.wire), escaped);
+    render_table(&f, "| Expr | Meaning |\n|---|---|\n| union | `a \\| b` \\| |\n");
+    EXPECT(strstr(buf_string(&f.wire), "union" TSEP "`a | b` |\n") != NULL);
+
+    reset(&f, 40);
+    render_table(&f, "| Path | Meaning |\n|---|---|\n| C:\\\\| root |\n");
+    EXPECT(strstr(buf_string(&f.wire), "C:\\\\" TSEP "root\n") != NULL);
 
     teardown(&f);
 }
@@ -524,6 +538,7 @@ int main(void)
     test_eof_final_row_and_header_only();
     test_split_utf8_cell_width();
     test_literal_pipe_falls_back_losslessly();
+    test_escaped_pipe_stays_in_its_cell();
     test_row_span_overflow_falls_back_losslessly();
     test_oversized_partial_bails();
     test_oversized_complete_row_is_not_collected();

@@ -130,7 +130,17 @@ static void render_cell(const struct md_table_context *ctx, struct cell *c, cons
     buf_init(&c->bytes);
     buf_init(&c->meta);
     c->width = 0;
-    ctx->render_inline(ctx->user, text, len, bold_base, cell_emit, c);
+    /* The table owns `\|`, so a cell shows a plain pipe, in code spans too. */
+    struct buf source;
+    buf_init(&source);
+    for (size_t k = 0; k < len; k++) {
+        if (text[k] == '\\' && k + 1 < len && text[k + 1] == '|')
+            k++;
+        buf_append(&source, text + k, 1);
+    }
+    ctx->render_inline(ctx->user, source.data ? source.data : "", source.len, bold_base, cell_emit,
+                       c);
+    buf_free(&source);
     /* Measure assembled content runs so callback splits cannot divide a codepoint. */
     size_t i = 0;
     while (i < c->bytes.len) {
@@ -221,8 +231,19 @@ static void emit_col_sep(const struct md_table_context *ctx)
     emit_direct_text(ctx, " ", 1);
 }
 
-/* Split a row into trimmed source spans, ignoring optional border pipes. Literal pipes are not
- * decoded here; extra body cells trigger lossless fallback in finalize_table(). */
+/* `\|` is a literal pipe within its cell, unless the backslash is itself escaped. */
+static int is_cell_pipe(const char *s, size_t i)
+{
+    if (s[i] != '|')
+        return 0;
+    size_t backslashes = 0;
+    while (backslashes < i && s[i - 1 - backslashes] == '\\')
+        backslashes++;
+    return backslashes % 2 == 0;
+}
+
+/* Split a row into trimmed source spans, ignoring optional border pipes. Extra body cells trigger
+ * lossless fallback in finalize_table(). */
 static int split_row(const char *s, size_t len, const char **cp, size_t *clen, int max)
 {
     size_t a = 0, b = len;
@@ -232,12 +253,12 @@ static int split_row(const char *s, size_t len, const char **cp, size_t *clen, i
         b--;
     if (a < b && s[a] == '|')
         a++; /* leading border */
-    if (b > a && s[b - 1] == '|')
+    if (b > a && is_cell_pipe(s, b - 1))
         b--; /* trailing border */
     int n = 0;
     size_t start = a;
     for (size_t i = a; i <= b; i++) {
-        if (i == b || s[i] == '|') {
+        if (i == b || is_cell_pipe(s, i)) {
             size_t ca = start, cb = i;
             while (ca < cb && (s[ca] == ' ' || s[ca] == '\t'))
                 ca++;
@@ -329,8 +350,8 @@ static void finalize_table(struct md_table *t, const struct md_table_context *ct
         goto done;
     }
 
-    /* A literal `|` over-splits because split_row() does not parse escapes or code spans. Never
-     * drop those extra cells: preserve the whole table through wrapped fallback. */
+    /* A pipe in a code span over-splits because split_row() does not parse code spans. Never drop
+     * those extra cells: preserve the whole table through wrapped fallback. */
     for (int r = 2; r < lc; r++) {
         const char *bcp[TABLE_MAX_COLS];
         size_t bcl[TABLE_MAX_COLS];

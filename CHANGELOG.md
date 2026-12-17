@@ -54,6 +54,7 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 ### Fixed
 
+- Markdown rendering handles backslash escapes and a few emphasis quirks that garbled text.
 - A single Esc cancels a wait such as fetching models, usage, or model details, or a Codex
   login step. It took two presses, and the first showed nothing.
 - Esc takes effect immediately on a response that has not started streaming, instead of after up

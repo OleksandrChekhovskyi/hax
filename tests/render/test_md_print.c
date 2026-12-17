@@ -92,6 +92,13 @@ static void test_final_line_parses_as_written(void)
     free(out);
 }
 
+static void test_unclosed_emphasis_stays_literal(void)
+{
+    char *out = print_to_string("run(args, *, stdin)\n", 20, 0);
+    EXPECT_STR_EQ(out, "run(args, *, stdin)\n");
+    free(out);
+}
+
 static void test_empty_document_prints_nothing(void)
 {
     char *out = print_to_string("", 0, 40);
@@ -107,6 +114,7 @@ int main(void)
     test_drops_escapes_and_replaces_invalid_utf8();
     test_drops_surrounding_blank_lines();
     test_final_line_parses_as_written();
+    test_unclosed_emphasis_stays_literal();
     test_empty_document_prints_nothing();
     T_REPORT();
 }

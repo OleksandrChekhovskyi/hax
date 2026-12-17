@@ -110,6 +110,18 @@ static char *render_width(const char *input, int wrap_width)
     return buf_steal(&out);
 }
 
+static char *render_whole(const char *input)
+{
+    struct buf out;
+    buf_init(&out);
+    struct md_renderer *m = md_new(capture, &out, 0);
+    md_set_whole_input(m);
+    md_feed(m, input, strlen(input));
+    md_flush(m);
+    md_free(m);
+    return buf_steal(&out);
+}
+
 static char *render_one(const char *input)
 {
     return render_width(input, 0);
@@ -274,6 +286,13 @@ static void test_heading_h3(void)
 {
     char *got = render_one("### What it does\n");
     EXPECT_STR_EQ(got, BLD "What it does" OFF "\n");
+    free(got);
+}
+
+static void test_heading_end_closes_emphasis(void)
+{
+    char *got = render_one("# *a **b\nprose");
+    EXPECT_STR_EQ(got, BLD ITAL "a " BLD "b" OFF BLD ITAL_OFF OFF "\n\nprose");
     free(got);
 }
 
@@ -810,6 +829,8 @@ static void test_feed_partition_invariance(void)
         {"````markdown\n```c\nx = 1;\n```\n````\n", 0},
         {"| Name | Note |\n|---|---|\n| one | **two** |\n", 40},
         {"- alpha **bravo charlie** delta echo foxtrot", 16},
+        {"\\*a\\* \\_b\\_ \\\\ one\\\ntwo __init__ *x_y* _p *q* r_", 0},
+        {"| a | b |\n|---|---|\n| x \\| y | z |\n", 40},
     };
 
     for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
@@ -1206,6 +1227,134 @@ static void test_underscore_with_space_right(void)
     /* `_ word` — `_` followed by space can't open italic. */
     char *got = render_one("a _ b");
     EXPECT_STR_EQ(got, "a _ b");
+    free(got);
+}
+
+/* ---------- backslash escapes ---------- */
+
+static void test_backslash_escapes_punctuation(void)
+{
+    char *got = render_one("\\*ptr \\_a\\_ \\[a\\] \\`x\\` \\\\ and \\q");
+    EXPECT_STR_EQ(got, "*ptr _a_ [a] `x` \\ and \\q");
+    free(got);
+}
+
+static void test_backslash_escapes_line_start_markers(void)
+{
+    char *got = render_one("\\# not a heading\n\n\\- not a bullet\n\n1\\. not a list");
+    EXPECT_STR_EQ(got, "# not a heading\n\n- not a bullet\n\n1. not a list");
+    free(got);
+}
+
+static void test_backslash_before_newline_is_hard_break(void)
+{
+    char *got = render_one("one\\\ntwo");
+    EXPECT_STR_EQ(got, "one\ntwo");
+    free(got);
+}
+
+static void test_backslash_after_url_is_hard_break(void)
+{
+    char *got = render_one("see https://example.com\\\nnext");
+    EXPECT_STR_EQ(got, "see " LNK "https://example.com" LNK_OFF "\nnext");
+    free(got);
+}
+
+static void test_backslash_escape_split_across_feeds(void)
+{
+    char *got = render_split("a \\*b*", 0, 3);
+    EXPECT_STR_EQ(got, "a *b*");
+    free(got);
+}
+
+static void test_backslash_is_literal_in_code(void)
+{
+    char *got = render_one("`a\\*b` and\n```\nc\\*d\n```\n");
+    EXPECT_STR_EQ(got, CODE "a\\*b" CODE_OFF " and\n" DIM "c\\*d\n" OFF);
+    free(got);
+}
+
+static void test_escaped_pipe_renders_in_table_cell(void)
+{
+    char *got = render_one("| a | b |\n|---|---|\n| x \\| y | `p \\| q` |\n");
+    EXPECT(strstr(got, "x | y" TSEP CODE "p | q" CODE_OFF) != NULL);
+    free(got);
+}
+
+/* ---------- emphasis delimiters ---------- */
+
+static void test_underscore_does_not_close_star_italic(void)
+{
+    char *got = render_one("*set capture_output here* and _a *b* c_");
+    EXPECT_STR_EQ(got, ITAL "set capture_output here" ITAL_OFF " and " ITAL "a *b* c" ITAL_OFF);
+    free(got);
+}
+
+static void test_underscore_span_keeps_inner_identifiers(void)
+{
+    char *got = render_one("_see snake_case_name here_");
+    EXPECT_STR_EQ(got, ITAL "see snake_case_name here" ITAL_OFF);
+    free(got);
+}
+
+static void test_double_underscore_is_bold(void)
+{
+    char *got = render_one("__init__ and foo__bar__");
+    EXPECT_STR_EQ(got, BLD "init" OFF " and foo__bar__");
+    free(got);
+}
+
+static void test_bold_closes_only_with_its_delimiter(void)
+{
+    char *got = render_one("**a__b** __c**d__");
+    EXPECT_STR_EQ(got, BLD "a__b" OFF " " BLD "c**d" OFF);
+    free(got);
+}
+
+/* ---------- whole input ---------- */
+
+static void test_whole_input_leaves_unclosed_openers_literal(void)
+{
+    char *got = render_whole("run(args, *, stdin, ** kwargs) with void *p and _x");
+    EXPECT_STR_EQ(got, "run(args, *, stdin, ** kwargs) with void *p and _x");
+    free(got);
+}
+
+static void test_whole_input_opens_spans_closed_in_the_paragraph(void)
+{
+    char *got = render_whole("*a* **b\nc** *d `e*` f* __g__\n\n*h\n\ni*");
+    EXPECT_STR_EQ(got, ITAL "a" ITAL_OFF " " BLD "b c" OFF " " ITAL "d " CODE "e*" CODE_OFF
+                            " f" ITAL_OFF " " BLD "g" OFF "\n\n*h\n\ni*");
+    free(got);
+}
+
+static void test_whole_input_closer_must_precede_the_next_block(void)
+{
+    char *got = render_whole("*args\n# Heading*\n\n*a\n- b*\n\n*c `d\ne*\n\n*f `g\n# h*");
+    EXPECT_STR_EQ(got, "*args\n" BLD "Heading*" OFF "\n\n*a\n" BUL "b*\n\n" ITAL "c " CODE
+                       "d" CODE_OFF " e" ITAL_OFF "\n\n*f " CODE "g" CODE_OFF "\n" BLD "h*" OFF);
+    free(got);
+}
+
+static void test_whole_input_closes_only_after_text(void)
+{
+    char *got = render_whole("*a * b* and *c**** d and # *e\n\n# *f\ng *h*");
+    EXPECT_STR_EQ(got, ITAL "a * b" ITAL_OFF " and *c**** d and # *e\n\n" BLD "*f" OFF "\n\ng " ITAL
+                            "h" ITAL_OFF);
+    free(got);
+}
+
+static void test_whole_input_pairs_runs_as_emphasis_reads_them(void)
+{
+    char *got = render_whole("*a **b** c* and **d* e");
+    EXPECT_STR_EQ(got, ITAL "a " BLD "b" OFF " c" ITAL_OFF " and **d* e");
+    free(got);
+}
+
+static void test_table_cells_open_only_closed_spans(void)
+{
+    char *got = render_one("| a | b |\n|---|---|\n| *args | **x** |\n");
+    EXPECT(strstr(got, "*args" TSEP BLD "x" OFF) != NULL);
     free(got);
 }
 
@@ -3122,6 +3271,7 @@ int main(void)
 
     test_heading_h3();
     test_heading_then_paragraph();
+    test_heading_end_closes_emphasis();
     test_hash_no_space_is_text();
     test_heading_h4_to_h6();
     test_split_heading_h4();
@@ -3207,6 +3357,23 @@ int main(void)
     test_spaced_double_star();
     test_indented_list_marker_literal();
     test_underscore_with_space_right();
+    test_backslash_escapes_punctuation();
+    test_backslash_escapes_line_start_markers();
+    test_backslash_before_newline_is_hard_break();
+    test_backslash_after_url_is_hard_break();
+    test_backslash_escape_split_across_feeds();
+    test_backslash_is_literal_in_code();
+    test_escaped_pipe_renders_in_table_cell();
+    test_underscore_does_not_close_star_italic();
+    test_underscore_span_keeps_inner_identifiers();
+    test_double_underscore_is_bold();
+    test_bold_closes_only_with_its_delimiter();
+    test_whole_input_leaves_unclosed_openers_literal();
+    test_whole_input_opens_spans_closed_in_the_paragraph();
+    test_whole_input_closer_must_precede_the_next_block();
+    test_whole_input_closes_only_after_text();
+    test_whole_input_pairs_runs_as_emphasis_reads_them();
+    test_table_cells_open_only_closed_spans();
 
     test_fence_long_info_split_across_feeds();
 
