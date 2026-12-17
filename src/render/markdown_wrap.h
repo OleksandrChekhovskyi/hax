@@ -7,9 +7,9 @@
 #include "buf.h"
 #include "text/utf8.h"
 
-/* Private eager terminal wrapper for Markdown output. Visible bytes are emitted
- * immediately while the current row is shadowed for retroactive word wrapping.
- * The parser supplies semantic style state and selects wrapped or verbatim output. */
+/* Private eager terminal wrapper for Markdown output. Visible bytes are emitted immediately while
+ * the current row is shadowed for retroactive word wrapping. The parser supplies semantic style
+ * state and selects wrapped or verbatim output. */
 struct md_wrap {
     int width;
     struct utf8_cell_stream cell_stream;
@@ -21,20 +21,19 @@ struct md_wrap {
     int last_break_byte;
     int last_break_col;
 
-    /* Continuation indent is detected once, before replay drops the original
-     * line prefix, then locked until a hard newline. */
+    /* Continuation indent is detected once, before replay drops the original line prefix, then
+     * locked until a hard newline. */
     int indent_cells;
     int indent_locked;
     /* Leading spaces are not break candidates until content has arrived. */
     int row_has_content;
 
-    /* An edge-space cannot be emitted safely with delayed terminal autowrap.
-     * Defer its newline until visible content commits it; a hard newline
-     * absorbs it. */
+    /* An edge-space cannot be emitted safely with delayed terminal autowrap. Defer its newline
+     * until visible content commits it; a hard newline absorbs it. */
     int pending_wrap;
 
-    /* Style at the break-space. Later eager SGRs may have changed terminal
-     * state before a retroactive break erases and replays the partial word. */
+    /* Style at the break-space. Later eager SGRs may have changed terminal state before a
+     * retroactive break erases and replays the partial word. */
     int snap_in_bold;
     int snap_in_italic;
     int snap_in_inline_code;
@@ -60,8 +59,8 @@ int md_wrap_width(const struct md_wrap *w);
 /* Discard the row shadow after a caller emits complete lines directly. */
 void md_wrap_row_reset(struct md_wrap *w);
 
-/* Emit visible content with UTF-8 cell accounting and tab normalization.
- * Verbatim output, used for headings and fences, bypasses wrapping. */
+/* Emit visible content with UTF-8 cell accounting and tab normalization. Verbatim output, used for
+ * headings and fences, bypasses wrapping. */
 void md_wrap_emit_text(struct md_wrap *w, const struct md_wrap_context *ctx, const char *s,
                        size_t n, int verbatim);
 /* Emit a counted zero-width raw run, retaining it only when replay may need it. */

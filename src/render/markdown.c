@@ -279,35 +279,35 @@ static void table_emit_raw(void *user, const char *s, size_t n)
 static void table_replay_raw(void *user, const char *s, size_t n)
 {
     struct md_renderer *m = user;
-    size_t p = 0;
-    while (p < n) {
-        size_t q = p;
-        while (q < n && s[q] != 'm')
-            q++;
-        if (q < n)
-            q++;
-        size_t len = q - p;
+    size_t start = 0;
+    while (start < n) {
+        size_t end = start;
+        while (end < n && s[end] != 'm')
+            end++;
+        if (end < n)
+            end++;
+        size_t len = end - start;
         const char *code_on = theme_open(THEME_CODE_INLINE);
         const char *code_off = theme_close(THEME_CODE_INLINE);
         const char *link_on = theme_open(THEME_LINK);
         const char *link_off = theme_close(THEME_LINK);
-        if (len == strlen(ANSI_BOLD) && !memcmp(s + p, ANSI_BOLD, len))
+        if (len == strlen(ANSI_BOLD) && !memcmp(s + start, ANSI_BOLD, len))
             m->in_bold = 1;
-        else if (len == strlen(ANSI_BOLD_OFF) && !memcmp(s + p, ANSI_BOLD_OFF, len))
+        else if (len == strlen(ANSI_BOLD_OFF) && !memcmp(s + start, ANSI_BOLD_OFF, len))
             m->in_bold = 0;
-        else if (len == strlen(ANSI_ITALIC) && !memcmp(s + p, ANSI_ITALIC, len))
+        else if (len == strlen(ANSI_ITALIC) && !memcmp(s + start, ANSI_ITALIC, len))
             m->in_italic = 1;
-        else if (len == strlen(ANSI_ITALIC_OFF) && !memcmp(s + p, ANSI_ITALIC_OFF, len))
+        else if (len == strlen(ANSI_ITALIC_OFF) && !memcmp(s + start, ANSI_ITALIC_OFF, len))
             m->in_italic = 0;
-        else if (len == strlen(code_on) && !memcmp(s + p, code_on, len))
+        else if (len == strlen(code_on) && !memcmp(s + start, code_on, len))
             m->in_inline_code = 1;
-        else if (len == strlen(code_off) && !memcmp(s + p, code_off, len))
+        else if (len == strlen(code_off) && !memcmp(s + start, code_off, len))
             m->in_inline_code = 0;
-        else if (len == strlen(link_on) && !memcmp(s + p, link_on, len))
+        else if (len == strlen(link_on) && !memcmp(s + start, link_on, len))
             m->in_link = 1;
-        else if (len == strlen(link_off) && !memcmp(s + p, link_off, len))
+        else if (len == strlen(link_off) && !memcmp(s + start, link_off, len))
             m->in_link = 0;
-        p = q;
+        start = end;
     }
     table_emit_raw(m, s, n);
 }
@@ -426,40 +426,40 @@ static enum step_result step_in_code_fence(struct md_renderer *m, struct buf *w,
 
     if (m->at_line_start) {
         size_t scan = *i;
-        size_t sp = 0;
-        while (scan < w->len && sp < 3 && w->data[scan] == ' ') {
+        size_t indent = 0;
+        while (scan < w->len && indent < 3 && w->data[scan] == ' ') {
             scan++;
-            sp++;
+            indent++;
         }
         if (scan >= w->len) {
             if (!final)
                 return STEP_DEFER;
         } else if (w->data[scan] == '`') {
-            size_t cnt = 0;
-            while (scan + cnt < w->len && w->data[scan + cnt] == '`')
-                cnt++;
-            if (scan + cnt >= w->len && !final)
+            size_t ticks = 0;
+            while (scan + ticks < w->len && w->data[scan + ticks] == '`')
+                ticks++;
+            if (scan + ticks >= w->len && !final)
                 return STEP_DEFER;
-            if (cnt >= m->fence_open_count) {
+            if (ticks >= m->fence_open_count) {
                 /* Include \r so CRLF-terminated closers are recognized. */
-                size_t s2 = scan + cnt;
-                while (s2 < w->len && w->data[s2] != '\n' &&
-                       (w->data[s2] == ' ' || w->data[s2] == '\t' || w->data[s2] == '\r'))
-                    s2++;
-                if (s2 >= w->len) {
+                size_t after = scan + ticks;
+                while (after < w->len && w->data[after] != '\n' &&
+                       (w->data[after] == ' ' || w->data[after] == '\t' || w->data[after] == '\r'))
+                    after++;
+                if (after >= w->len) {
                     if (!final)
                         return STEP_DEFER;
                     /* EOF terminates a valid closer followed only by optional whitespace. */
                     close_code_fence(m);
                     m->fence_open_count = 0;
-                    *i = s2;
+                    *i = after;
                     m->at_line_start = 1;
                     return STEP_ADVANCED;
                 }
-                if (w->data[s2] == '\n') {
+                if (w->data[after] == '\n') {
                     close_code_fence(m);
                     m->fence_open_count = 0;
-                    *i = s2 + 1;
+                    *i = after + 1;
                     m->at_line_start = 1;
                     return STEP_ADVANCED;
                 }
@@ -550,20 +550,20 @@ static enum step_result step_line_start(struct md_renderer *m, struct buf *w, si
 
     if (c == '`') {
         /* Wider fences may contain shorter backtick runs. */
-        size_t cnt = 0;
-        while (*i + cnt < w->len && w->data[*i + cnt] == '`')
-            cnt++;
-        if (*i + cnt >= w->len)
+        size_t ticks = 0;
+        while (*i + ticks < w->len && w->data[*i + ticks] == '`')
+            ticks++;
+        if (*i + ticks >= w->len)
             return STEP_DEFER;
-        if (cnt >= 3) {
+        if (ticks >= 3) {
             /* Defer until the complete info line is available. */
-            size_t scan = *i + cnt;
+            size_t scan = *i + ticks;
             while (scan < w->len && w->data[scan] != '\n')
                 scan++;
             if (scan >= w->len)
                 return STEP_DEFER;
             open_code_fence(m);
-            m->fence_open_count = cnt;
+            m->fence_open_count = ticks;
             *i = scan + 1;
             m->at_line_start = 1;
             return STEP_ADVANCED;
@@ -573,14 +573,14 @@ static enum step_result step_line_start(struct md_renderer *m, struct buf *w, si
     /* All six CommonMark heading levels; seven or more hashes stay literal. The cap stops
      * the count at six so a seventh hash disproves the heading without another lookahead. */
     if (c == '#') {
-        size_t h = 0;
-        while (h < 6 && *i + h < w->len && w->data[*i + h] == '#')
-            h++;
-        if (*i + h >= w->len)
+        size_t level = 0;
+        while (level < 6 && *i + level < w->len && w->data[*i + level] == '#')
+            level++;
+        if (*i + level >= w->len)
             return STEP_DEFER;
-        if (w->data[*i + h] == ' ' && h >= 1) {
+        if (w->data[*i + level] == ' ' && level >= 1) {
             open_heading(m);
-            *i += h + 1;
+            *i += level + 1;
             m->at_line_start = 0;
             return STEP_ADVANCED;
         }
@@ -613,23 +613,24 @@ static enum step_result step_line_start(struct md_renderer *m, struct buf *w, si
     /* Normalize unordered markers to a dim bullet; preserve indent for nesting and hanging
      * continuation lines. */
     {
-        size_t k = *i;
-        while (k < w->len && w->data[k] == ' ')
-            k++;
-        if (k < w->len && (w->data[k] == '*' || w->data[k] == '-' || w->data[k] == '+')) {
-            if (k + 1 >= w->len)
+        size_t marker = *i;
+        while (marker < w->len && w->data[marker] == ' ')
+            marker++;
+        if (marker < w->len &&
+            (w->data[marker] == '*' || w->data[marker] == '-' || w->data[marker] == '+')) {
+            if (marker + 1 >= w->len)
                 return STEP_DEFER;
-            if (w->data[k + 1] == ' ') {
+            if (w->data[marker + 1] == ' ') {
                 /* Collapse marker padding across feeds instead of deferring output. */
-                size_t sp = k + 1;
-                while (sp < w->len && w->data[sp] == ' ')
-                    sp++;
-                if (k > *i)
-                    emit_text(m, w->data + *i, k - *i);
+                size_t text = marker + 1;
+                while (text < w->len && w->data[text] == ' ')
+                    text++;
+                if (marker > *i)
+                    emit_text(m, w->data + *i, marker - *i);
                 emit_bullet(m);
                 m->at_line_start = 0;
-                m->skip_pad = (sp >= w->len);
-                *i = sp;
+                m->skip_pad = (text >= w->len);
+                *i = text;
                 return STEP_ADVANCED;
             }
         }
@@ -637,29 +638,30 @@ static enum step_result step_line_start(struct md_renderer *m, struct buf *w, si
 
     /* Dim ordered markers while preserving their number and indentation. */
     {
-        size_t k = *i;
-        while (k < w->len && w->data[k] == ' ')
-            k++;
-        if (k < w->len && w->data[k] >= '0' && w->data[k] <= '9') {
-            size_t d = k;
-            while (d < w->len && w->data[d] >= '0' && w->data[d] <= '9')
-                d++;
-            if (d >= w->len || d + 1 >= w->len)
+        size_t marker = *i;
+        while (marker < w->len && w->data[marker] == ' ')
+            marker++;
+        if (marker < w->len && w->data[marker] >= '0' && w->data[marker] <= '9') {
+            size_t digits_end = marker;
+            while (digits_end < w->len && w->data[digits_end] >= '0' && w->data[digits_end] <= '9')
+                digits_end++;
+            if (digits_end >= w->len || digits_end + 1 >= w->len)
                 return STEP_DEFER;
-            if ((w->data[d] == '.' || w->data[d] == ')') && w->data[d + 1] == ' ') {
+            if ((w->data[digits_end] == '.' || w->data[digits_end] == ')') &&
+                w->data[digits_end + 1] == ' ') {
                 /* Collapse marker padding across feeds instead of deferring output. */
-                size_t sp = d + 1;
-                while (sp < w->len && w->data[sp] == ' ')
-                    sp++;
-                if (k > *i)
-                    emit_text(m, w->data + *i, k - *i);
+                size_t text = digits_end + 1;
+                while (text < w->len && w->data[text] == ' ')
+                    text++;
+                if (marker > *i)
+                    emit_text(m, w->data + *i, marker - *i);
                 emit_raw(m, ANSI_DIM);
-                emit_text(m, w->data + k, (d - k) + 1);
+                emit_text(m, w->data + marker, (digits_end - marker) + 1);
                 emit_text(m, " ", 1);
                 emit_raw(m, ANSI_BOLD_OFF); /* SGR 22 closes dim */
                 m->at_line_start = 0;
-                m->skip_pad = (sp >= w->len);
-                *i = sp;
+                m->skip_pad = (text >= w->len);
+                *i = text;
                 return STEP_ADVANCED;
             }
         }
@@ -1078,11 +1080,12 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
     /* Coalesce plain text so the wrapper receives words rather than individual bytes. */
     size_t end = *i + 1;
     while (end < w->len) {
-        char d = w->data[end];
-        if (d == '\n' || d == '`' || d == '*' || d == '_' || d == '\\' || d == GLYPH_EM_DASH[0])
+        char byte = w->data[end];
+        if (byte == '\n' || byte == '`' || byte == '*' || byte == '_' || byte == '\\' ||
+            byte == GLYPH_EM_DASH[0])
             break;
         /* A word-starting 'h' may open a URL; let the link handler judge it. */
-        if ((d == 'h' || d == 'H') && !is_alnum(w->data[end - 1]))
+        if ((byte == 'h' || byte == 'H') && !is_alnum(w->data[end - 1]))
             break;
         end++;
     }
@@ -1094,8 +1097,8 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
 int md_cols(void)
 {
     int w = display_width();
-    /* term_width() is the raw physical edge, so this holds even on the
-     * sub-20-column terminals display_width() floors away from. */
+    /* term_width() is the raw physical edge, so this holds even on the sub-20-column terminals
+     * display_width() floors away from. */
     int edge = term_width() - 1;
     return w < edge ? w : edge;
 }
@@ -1212,25 +1215,25 @@ static void md_process(struct md_renderer *m, const char *s, size_t n, int final
     }
 
     /* Keep ambiguous input deferred; incomplete table rows must remain lossless and ordered. */
-    size_t rem = w.len - i;
+    size_t remaining = w.len - i;
     struct md_table_context table_ctx = table_context(m);
-    if (rem > 0 && md_table_bail_partial(&m->table, &table_ctx, w.data + i, rem)) {
+    if (remaining > 0 && md_table_bail_partial(&m->table, &table_ctx, w.data + i, remaining)) {
         i = w.len;
-        rem = 0;
+        remaining = 0;
     }
-    if (final && rem > 0) {
+    if (final && remaining > 0) {
         /* Preserve bytes literally if a handler unexpectedly still defers at EOF. */
-        emit_text(m, w.data + i, rem);
+        emit_text(m, w.data + i, remaining);
         i = w.len;
-        rem = 0;
+        remaining = 0;
     }
-    if (rem > TAIL_MAX && !md_table_is_collecting(&m->table)) {
-        emit_text(m, w.data + i, rem - TAIL_MAX);
-        i += rem - TAIL_MAX;
-        rem = TAIL_MAX;
+    if (remaining > TAIL_MAX && !md_table_is_collecting(&m->table)) {
+        emit_text(m, w.data + i, remaining - TAIL_MAX);
+        i += remaining - TAIL_MAX;
+        remaining = TAIL_MAX;
     }
-    if (rem > 0)
-        buf_append(&m->tail, w.data + i, rem);
+    if (remaining > 0)
+        buf_append(&m->tail, w.data + i, remaining);
 
     /* Preserve the left neighbor for emphasis at the next feed boundary. */
     if (i > 0)

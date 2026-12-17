@@ -9,8 +9,8 @@
 #include "terminal/theme.h"
 #include "text/utf8.h"
 
-/* Content cells granted past the indent only on a doomed continuation row
- * (indent_cells >= wrap_width). */
+/* Content cells granted past the indent only on a doomed continuation row (indent_cells >=
+ * wrap_width). */
 #define WRAP_MIN_CONTENT 8
 
 void md_wrap_row_reset(struct md_wrap *w)
@@ -45,8 +45,8 @@ void md_wrap_free(struct md_wrap *w)
 
 static void wrap_emit_indent(const struct md_wrap_context *ctx, int n);
 
-/* Materialize a deferred edge wrap before visible or direct block output.
- * A hard newline absorbs it instead. */
+/* Materialize a deferred edge wrap before visible or direct block output. A hard newline absorbs it
+ * instead. */
 void md_wrap_commit_pending(struct md_wrap *w, const struct md_wrap_context *ctx)
 {
     if (!w->pending_wrap)
@@ -73,9 +73,9 @@ void md_wrap_commit_pending(struct md_wrap *w, const struct md_wrap_context *ctx
     w->snap_in_link = 0;
 }
 
-/* Emit eagerly while shadowing the row and byte kinds for retroactive replay.
- * Raw bytes do not commit a pending edge wrap: only visible content should open
- * the next row, and a following hard newline may still absorb the wrap. */
+/* Emit eagerly while shadowing the row and byte kinds for retroactive replay. Raw bytes do not
+ * commit a pending edge wrap: only visible content should open the next row, and a following hard
+ * newline may still absorb the wrap. */
 static void wrap_append(struct md_wrap *w, const struct md_wrap_context *ctx, const char *s,
                         size_t n, int is_raw)
 {
@@ -106,8 +106,8 @@ static void wrap_flush_range(struct md_wrap *w, const struct md_wrap_context *ct
     }
 }
 
-/* Derive continuation indent from leading spaces and an optional list marker.
- * SGR runs may surround the marker; leading spaces are capped at eight cells. */
+/* Derive continuation indent from leading spaces and an optional list marker. SGR runs may surround
+ * the marker; leading spaces are capped at eight cells. */
 static int compute_indent_cells(const struct md_wrap *w)
 {
     size_t i = 0;
@@ -152,9 +152,9 @@ static int compute_indent_cells(const struct md_wrap *w)
     return (int)lead_spaces;
 }
 
-/* The configured width normally avoids the terminal's autowrap edge. If the
- * indent already consumes it, autowrap is unavoidable; allow enough content to
- * prevent continuation rows from advancing one column at a time. */
+/* The configured width normally avoids the terminal's autowrap edge. If the indent already consumes
+ * it, autowrap is unavoidable; allow enough content to prevent continuation rows from advancing one
+ * column at a time. */
 static int current_row_budget(const struct md_wrap *w)
 {
     if (w->indent_cells <= 0 || w->indent_cells < w->width)
@@ -175,8 +175,8 @@ static void wrap_emit_indent(const struct md_wrap_context *ctx, int n)
     }
 }
 
-/* Erase the eagerly emitted partial word, start a continuation row, and replay
- * it from the shadow buffer without the break-space. */
+/* Erase the eagerly emitted partial word, start a continuation row, and replay it from the shadow
+ * buffer without the break-space. */
 static void wrap_break(struct md_wrap *w, const struct md_wrap_context *ctx)
 {
     if (!w->indent_locked) {
@@ -197,21 +197,21 @@ static void wrap_break(struct md_wrap *w, const struct md_wrap_context *ctx)
      * emitting a closer would clobber the caller. */
     if (ctx->styled) {
         if (ctx->in_bold != w->snap_in_bold) {
-            const char *e = w->snap_in_bold ? ANSI_BOLD : ANSI_BOLD_OFF;
-            ctx->emit(e, strlen(e), 1, ctx->user);
+            const char *sgr = w->snap_in_bold ? ANSI_BOLD : ANSI_BOLD_OFF;
+            ctx->emit(sgr, strlen(sgr), 1, ctx->user);
         }
         if (ctx->in_italic != w->snap_in_italic) {
-            const char *e = w->snap_in_italic ? ANSI_ITALIC : ANSI_ITALIC_OFF;
-            ctx->emit(e, strlen(e), 1, ctx->user);
+            const char *sgr = w->snap_in_italic ? ANSI_ITALIC : ANSI_ITALIC_OFF;
+            ctx->emit(sgr, strlen(sgr), 1, ctx->user);
         }
         if (ctx->in_inline_code != w->snap_in_inline_code) {
-            const char *e = w->snap_in_inline_code ? theme_open(THEME_CODE_INLINE)
-                                                   : theme_close(THEME_CODE_INLINE);
-            ctx->emit(e, strlen(e), 1, ctx->user);
+            const char *sgr = w->snap_in_inline_code ? theme_open(THEME_CODE_INLINE)
+                                                     : theme_close(THEME_CODE_INLINE);
+            ctx->emit(sgr, strlen(sgr), 1, ctx->user);
         }
         if (ctx->in_link != w->snap_in_link) {
-            const char *e = w->snap_in_link ? theme_open(THEME_LINK) : theme_close(THEME_LINK);
-            ctx->emit(e, strlen(e), 1, ctx->user);
+            const char *sgr = w->snap_in_link ? theme_open(THEME_LINK) : theme_close(THEME_LINK);
+            ctx->emit(sgr, strlen(sgr), 1, ctx->user);
         }
     }
     wrap_emit_indent(ctx, w->indent_cells);
@@ -239,17 +239,16 @@ static void wrap_hard_newline(struct md_wrap *w, const struct md_wrap_context *c
     md_wrap_row_reset(w);
 }
 
-/* An overflowing edge-space is dropped and defers its newline. Mid-word
- * overflow erases and replays at the latest prior space. Unbroken words are
- * intentionally left to terminal autowrap. */
+/* An overflowing edge-space is dropped and defers its newline. Mid-word overflow erases and replays
+ * at the latest prior space. Unbroken words are intentionally left to terminal autowrap. */
 static void wrap_consume_codepoint(struct md_wrap *w, const struct md_wrap_context *ctx,
                                    const char *out, size_t n, int cells)
 {
     /* CR belongs to CRLF; emitting it could prematurely commit an edge wrap. */
     if (n == 1 && out[0] == '\r')
         return;
-    /* Drop spaces straddling a deferred edge wrap; only visible content commits
-     * it, while a hard newline absorbs it. */
+    /* Drop spaces straddling a deferred edge wrap; only visible content commits it, while a hard
+     * newline absorbs it. */
     if (n == 1 && out[0] == ' ' && w->pending_wrap)
         return;
     md_wrap_commit_pending(w, ctx);
@@ -342,8 +341,8 @@ static void emit_text_chunk(struct md_wrap *w, const struct md_wrap_context *ctx
 void md_wrap_emit_text(struct md_wrap *w, const struct md_wrap_context *ctx, const char *s,
                        size_t n, int verbatim)
 {
-    /* Multiple eager break-spaces can overshoot the budget, so wrapped prose
-     * collapses a tab to one space; verbatim output preserves it as four. */
+    /* Multiple eager break-spaces can overshoot the budget, so wrapped prose collapses a tab to one
+     * space; verbatim output preserves it as four. */
     int bypass = w->width <= 0 || verbatim;
     const char *tab_sub = bypass ? "    " : " ";
     size_t tab_sub_len = bypass ? 4 : 1;

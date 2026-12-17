@@ -57,18 +57,19 @@ static void emit_direct_spaces(const struct md_table_context *ctx, int n)
     }
 }
 
-static void emit_direct_glyphs(const struct md_table_context *ctx, int n, const char *g3)
+/* Emit `glyph`, one three-byte UTF-8 character such as a box-drawing line, n times. */
+static void emit_direct_glyphs(const struct md_table_context *ctx, int n, const char *glyph)
 {
     char buf[96];
     while (n > 0) {
         int k = n > 32 ? 32 : n;
-        int p = 0;
-        for (int x = 0; x < k; x++) {
-            buf[p++] = g3[0];
-            buf[p++] = g3[1];
-            buf[p++] = g3[2];
+        int used = 0;
+        for (int copy = 0; copy < k; copy++) {
+            buf[used++] = glyph[0];
+            buf[used++] = glyph[1];
+            buf[used++] = glyph[2];
         }
-        emit_direct_text(ctx, buf, (size_t)p);
+        emit_direct_text(ctx, buf, (size_t)used);
         n -= k;
     }
 }
@@ -176,9 +177,9 @@ static void emit_cell_bytes(const struct md_table_context *ctx, const struct cel
     }
 }
 
-/* Reflow replays content through wrapping and cell escapes through semantic
- * style restoration, so spans crossing a break resume on the continuation row.
- * Cell styles are balanced and return to their entry state. */
+/* Reflow replays content through wrapping and cell escapes through semantic style restoration, so
+ * spans crossing a break resume on the continuation row. Cell styles are balanced and return to
+ * their entry state. */
 static void emit_cell_wrapped(const struct md_table_context *ctx, const struct cell *c)
 {
     size_t i = 0;
@@ -195,30 +196,30 @@ static void emit_cell_wrapped(const struct md_table_context *ctx, const struct c
     }
 }
 
-/* Pad to colw without trailing whitespace after the final column. */
-static void emit_cell(const struct md_table_context *ctx, const struct cell *c, int colw,
+/* Pad to col_width without trailing whitespace after the final column. */
+static void emit_cell(const struct md_table_context *ctx, const struct cell *c, int col_width,
                       char align, int bold, int last)
 {
-    int pad = colw - c->width;
+    int pad = col_width - c->width;
     if (pad < 0)
         pad = 0;
-    int padl = 0, padr = 0;
+    int pad_left = 0, pad_right = 0;
     if (align == 'R')
-        padl = pad;
+        pad_left = pad;
     else if (align == 'C') {
-        padl = pad / 2;
-        padr = pad - padl;
+        pad_left = pad / 2;
+        pad_right = pad - pad_left;
     } else
-        padr = pad;
-    if (padl)
-        emit_direct_spaces(ctx, padl);
+        pad_right = pad;
+    if (pad_left)
+        emit_direct_spaces(ctx, pad_left);
     if (bold)
         emit_direct_raw(ctx, ANSI_BOLD);
     emit_cell_bytes(ctx, c);
     if (bold)
         emit_direct_raw(ctx, ANSI_BOLD_OFF);
-    if (!last && padr)
-        emit_direct_spaces(ctx, padr);
+    if (!last && pad_right)
+        emit_direct_spaces(ctx, pad_right);
 }
 
 /* Dim three-cell separator between aligned columns. */
@@ -229,6 +230,11 @@ static void emit_col_sep(const struct md_table_context *ctx)
     emit_direct_text(ctx, GLYPH_VLINE, 3);
     emit_direct_raw(ctx, ANSI_BOLD_OFF);
     emit_direct_text(ctx, " ", 1);
+}
+
+static int is_row_space(char c)
+{
+    return c == ' ' || c == '\t' || c == '\r';
 }
 
 /* `\|` is a literal pipe within its cell, unless the backslash is itself escaped. */
@@ -244,32 +250,32 @@ static int is_cell_pipe(const char *s, size_t i)
 
 /* Split a row into trimmed source spans, ignoring optional border pipes. Extra body cells trigger
  * lossless fallback in finalize_table(). */
-static int split_row(const char *s, size_t len, const char **cp, size_t *clen, int max)
+static int split_row(const char *s, size_t len, const char **cells, size_t *cell_lens, int max)
 {
-    size_t a = 0, b = len;
-    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r'))
-        a++;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r'))
-        b--;
-    if (a < b && s[a] == '|')
-        a++; /* leading border */
-    if (b > a && is_cell_pipe(s, b - 1))
-        b--; /* trailing border */
+    size_t row_start = 0, row_end = len;
+    while (row_start < row_end && is_row_space(s[row_start]))
+        row_start++;
+    while (row_end > row_start && is_row_space(s[row_end - 1]))
+        row_end--;
+    if (row_start < row_end && s[row_start] == '|')
+        row_start++; /* leading border */
+    if (row_end > row_start && is_cell_pipe(s, row_end - 1))
+        row_end--; /* trailing border */
     int n = 0;
-    size_t start = a;
-    for (size_t i = a; i <= b; i++) {
-        if (i == b || is_cell_pipe(s, i)) {
-            size_t ca = start, cb = i;
-            while (ca < cb && (s[ca] == ' ' || s[ca] == '\t'))
-                ca++;
-            while (cb > ca && (s[cb - 1] == ' ' || s[cb - 1] == '\t'))
-                cb--;
+    size_t from = row_start;
+    for (size_t i = row_start; i <= row_end; i++) {
+        if (i == row_end || is_cell_pipe(s, i)) {
+            size_t cell_start = from, cell_end = i;
+            while (cell_start < cell_end && (s[cell_start] == ' ' || s[cell_start] == '\t'))
+                cell_start++;
+            while (cell_end > cell_start && (s[cell_end - 1] == ' ' || s[cell_end - 1] == '\t'))
+                cell_end--;
             if (n < max) {
-                cp[n] = s + ca;
-                clen[n] = cb - ca;
+                cells[n] = s + cell_start;
+                cell_lens[n] = cell_end - cell_start;
             }
             n++;
-            start = i + 1;
+            from = i + 1;
         }
     }
     return n;
@@ -278,23 +284,23 @@ static int split_row(const char *s, size_t len, const char **cp, size_t *clen, i
 /* Return the number of `:?-+:?` delimiter cells, or zero. Colons are valid only at cell edges. */
 static int is_delimiter_row(const char *line, size_t len)
 {
-    const char *cp[TABLE_MAX_COLS];
-    size_t cl[TABLE_MAX_COLS];
-    int n = split_row(line, len, cp, cl, TABLE_MAX_COLS);
+    const char *cells[TABLE_MAX_COLS];
+    size_t cell_lens[TABLE_MAX_COLS];
+    int n = split_row(line, len, cells, cell_lens, TABLE_MAX_COLS);
     if (n < 1 || n > TABLE_MAX_COLS)
         return 0;
     for (int j = 0; j < n; j++) {
-        const char *s = cp[j];
-        size_t a = 0, b = cl[j];
-        if (b == 0)
+        const char *s = cells[j];
+        size_t start = 0, end = cell_lens[j];
+        if (end == 0)
             return 0;
-        if (s[a] == ':') /* optional leading colon */
-            a++;
-        if (b > a && s[b - 1] == ':') /* optional trailing colon */
-            b--;
-        if (a >= b) /* need at least one dash between the colons */
+        if (s[start] == ':') /* optional leading colon */
+            start++;
+        if (end > start && s[end - 1] == ':') /* optional trailing colon */
+            end--;
+        if (start >= end) /* need at least one dash between the colons */
             return 0;
-        for (size_t k = a; k < b; k++)
+        for (size_t k = start; k < end; k++)
             if (s[k] != '-')
                 return 0;
     }
@@ -302,113 +308,113 @@ static int is_delimiter_row(const char *line, size_t len)
 }
 
 /* GFM requires the header and valid delimiter row to have equal column counts. */
-static int table_header_matches_delim(const char *h, size_t hlen, const char *d, size_t dlen)
+static int table_header_matches_delim(const char *header, size_t header_len, const char *delim,
+                                      size_t delim_len)
 {
-    const char *cp[TABLE_MAX_COLS];
-    size_t cl[TABLE_MAX_COLS];
-    int hcols = split_row(h, hlen, cp, cl, TABLE_MAX_COLS);
-    int dcols = is_delimiter_row(d, dlen);
-    return hcols >= 1 && hcols <= TABLE_MAX_COLS && dcols == hcols;
+    const char *cells[TABLE_MAX_COLS];
+    size_t cell_lens[TABLE_MAX_COLS];
+    int header_cols = split_row(header, header_len, cells, cell_lens, TABLE_MAX_COLS);
+    int delim_cols = is_delimiter_row(delim, delim_len);
+    return header_cols >= 1 && header_cols <= TABLE_MAX_COLS && delim_cols == header_cols;
 }
 
 /* Emit an aligned grid when its natural width fits; otherwise reflow body rows into bulleted
  * label/value records that can wrap at any width. */
 static void finalize_table(struct md_table *t, const struct md_table_context *ctx)
 {
-    struct buf *tb = &t->buf;
+    struct buf *source = &t->buf;
     ctx->commit_pending(ctx->user);
 
     /* Gather line spans (newline-terminated; the table buffer always ends \n). */
-    const char *ls[TABLE_MAX_ROWS];
-    size_t ll[TABLE_MAX_ROWS];
-    int lc = 0;
-    size_t s0 = 0;
-    for (size_t k = 0; k < tb->len && lc < TABLE_MAX_ROWS; k++) {
-        if (tb->data[k] == '\n') {
-            ls[lc] = tb->data + s0;
-            ll[lc] = k - s0;
-            lc++;
-            s0 = k + 1;
+    const char *lines[TABLE_MAX_ROWS];
+    size_t line_lens[TABLE_MAX_ROWS];
+    int line_count = 0;
+    size_t line_start = 0;
+    for (size_t k = 0; k < source->len && line_count < TABLE_MAX_ROWS; k++) {
+        if (source->data[k] == '\n') {
+            lines[line_count] = source->data + line_start;
+            line_lens[line_count] = k - line_start;
+            line_count++;
+            line_start = k + 1;
         }
     }
-    if (lc >= TABLE_MAX_ROWS && s0 < tb->len) {
-        /* More rows than the span array holds — don't silently drop the
-         * tail; emit the whole block verbatim through the wrap path. */
-        emit_wrapped_text(ctx, tb->data, tb->len);
+    if (line_count >= TABLE_MAX_ROWS && line_start < source->len) {
+        /* More rows than the span array holds: emit the whole block rather than drop the rest. */
+        emit_wrapped_text(ctx, source->data, source->len);
         goto done;
     }
 
-    const char *hcp[TABLE_MAX_COLS];
-    size_t hcl[TABLE_MAX_COLS];
-    int ncols = lc >= 1 ? split_row(ls[0], ll[0], hcp, hcl, TABLE_MAX_COLS) : 0;
+    const char *header_cells[TABLE_MAX_COLS];
+    size_t header_lens[TABLE_MAX_COLS];
+    int ncols = 0;
+    if (line_count >= 1)
+        ncols = split_row(lines[0], line_lens[0], header_cells, header_lens, TABLE_MAX_COLS);
     if (ncols > TABLE_MAX_COLS)
         ncols = TABLE_MAX_COLS;
-    if (lc < 2 || ncols < 1) {
-        /* Malformed / too small to lay out — emit verbatim through the
-         * normal wrap path so nothing is lost. */
-        emit_wrapped_text(ctx, tb->data, tb->len);
+    if (line_count < 2 || ncols < 1) {
+        /* Too small to lay out: emit it verbatim so nothing is lost. */
+        emit_wrapped_text(ctx, source->data, source->len);
         goto done;
     }
 
     /* A pipe in a code span over-splits because split_row() does not parse code spans. Never drop
      * those extra cells: preserve the whole table through wrapped fallback. */
-    for (int r = 2; r < lc; r++) {
-        const char *bcp[TABLE_MAX_COLS];
-        size_t bcl[TABLE_MAX_COLS];
-        if (split_row(ls[r], ll[r], bcp, bcl, TABLE_MAX_COLS) > ncols) {
-            emit_wrapped_text(ctx, tb->data, tb->len);
+    for (int r = 2; r < line_count; r++) {
+        const char *body_cells[TABLE_MAX_COLS];
+        size_t body_lens[TABLE_MAX_COLS];
+        if (split_row(lines[r], line_lens[r], body_cells, body_lens, TABLE_MAX_COLS) > ncols) {
+            emit_wrapped_text(ctx, source->data, source->len);
             goto done;
         }
     }
 
-    /* Column alignment from the delimiter row (`:--` left, `--:` right,
-     * `:-:` center; default left). */
-    const char *dcp[TABLE_MAX_COLS];
-    size_t dcl[TABLE_MAX_COLS];
-    int ndelim = split_row(ls[1], ll[1], dcp, dcl, TABLE_MAX_COLS);
+    /* Alignment from the delimiter row: `:--` left (the default), `--:` right, `:-:` center. */
+    const char *delim_cells[TABLE_MAX_COLS];
+    size_t delim_lens[TABLE_MAX_COLS];
+    int delim_count = split_row(lines[1], line_lens[1], delim_cells, delim_lens, TABLE_MAX_COLS);
     char align[TABLE_MAX_COLS];
     for (int j = 0; j < ncols; j++) {
-        char a = 'L';
-        if (j < ndelim && dcl[j] > 0) {
-            int lcolon = dcp[j][0] == ':';
-            int rcolon = dcp[j][dcl[j] - 1] == ':';
-            a = (lcolon && rcolon) ? 'C' : rcolon ? 'R' : 'L';
+        char alignment = 'L';
+        if (j < delim_count && delim_lens[j] > 0) {
+            int left_colon = delim_cells[j][0] == ':';
+            int right_colon = delim_cells[j][delim_lens[j] - 1] == ':';
+            alignment = (left_colon && right_colon) ? 'C' : right_colon ? 'R' : 'L';
         }
-        align[j] = a;
+        align[j] = alignment;
     }
 
-    int nbody = lc - 2;
+    int nbody = line_count - 2;
     int nrows = 1 + nbody; /* header + body */
     struct cell *grid = xcalloc((size_t)nrows * ncols, sizeof(*grid));
 
     /* Header cells inherit the grid's outer bold. */
     for (int j = 0; j < ncols; j++)
-        render_cell(ctx, &grid[j], hcp[j], hcl[j], 1);
+        render_cell(ctx, &grid[j], header_cells[j], header_lens[j], 1);
     /* Missing body cells render empty; extra cells already fell back above. */
     for (int r = 0; r < nbody; r++) {
-        const char *bcp[TABLE_MAX_COLS];
-        size_t bcl[TABLE_MAX_COLS];
-        int got = split_row(ls[2 + r], ll[2 + r], bcp, bcl, TABLE_MAX_COLS);
+        const char *body_cells[TABLE_MAX_COLS];
+        size_t body_lens[TABLE_MAX_COLS];
+        int got = split_row(lines[2 + r], line_lens[2 + r], body_cells, body_lens, TABLE_MAX_COLS);
         for (int j = 0; j < ncols; j++) {
             struct cell *cell = &grid[(size_t)(1 + r) * ncols + j];
             if (j < got)
-                render_cell(ctx, cell, bcp[j], bcl[j], 0);
+                render_cell(ctx, cell, body_cells[j], body_lens[j], 0);
             else
                 render_cell(ctx, cell, "", 0, 0);
         }
     }
 
-    int colw[TABLE_MAX_COLS];
+    int col_width[TABLE_MAX_COLS];
     int total = 0;
     for (int j = 0; j < ncols; j++) {
-        int w = 1; /* keep an empty column visible */
+        int widest = 1; /* keep an empty column visible */
         for (int r = 0; r < nrows; r++) {
-            int cw = grid[(size_t)r * ncols + j].width;
-            if (cw > w)
-                w = cw;
+            int cell_width = grid[(size_t)r * ncols + j].width;
+            if (cell_width > widest)
+                widest = cell_width;
         }
-        colw[j] = w;
-        total += w;
+        col_width[j] = widest;
+        total += widest;
     }
     total += (ncols - 1) * TABLE_COL_SEP;
 
@@ -416,14 +422,14 @@ static void finalize_table(struct md_table *t, const struct md_table_context *ct
     if (ctx->wrap_width <= 0 || total <= ctx->wrap_width || nbody == 0) {
         /* Header, crossing rule, then body rows. */
         for (int j = 0; j < ncols; j++) {
-            emit_cell(ctx, &grid[j], colw[j], align[j], 1, j == ncols - 1);
+            emit_cell(ctx, &grid[j], col_width[j], align[j], 1, j == ncols - 1);
             if (j < ncols - 1)
                 emit_col_sep(ctx);
         }
         emit_direct_text(ctx, "\n", 1);
         emit_direct_raw(ctx, ANSI_DIM);
         for (int j = 0; j < ncols; j++) {
-            emit_direct_glyphs(ctx, colw[j], GLYPH_HLINE);
+            emit_direct_glyphs(ctx, col_width[j], GLYPH_HLINE);
             if (j < ncols - 1) {
                 emit_direct_glyphs(ctx, 1, GLYPH_HLINE); /* ─ under the left pad space */
                 emit_direct_text(ctx, GLYPH_CROSS, 3);   /* ┼ under the │ */
@@ -434,7 +440,7 @@ static void finalize_table(struct md_table *t, const struct md_table_context *ct
         emit_direct_text(ctx, "\n", 1);
         for (int r = 0; r < nbody; r++) {
             for (int j = 0; j < ncols; j++) {
-                emit_cell(ctx, &grid[(size_t)(1 + r) * ncols + j], colw[j], align[j], 0,
+                emit_cell(ctx, &grid[(size_t)(1 + r) * ncols + j], col_width[j], align[j], 0,
                           j == ncols - 1);
                 if (j < ncols - 1)
                     emit_col_sep(ctx);
@@ -484,7 +490,7 @@ enum md_table_result md_table_step(struct md_table *t, const struct md_table_con
     int blank = 1, pipe = 0;
     for (size_t k = *offset; k < nl; k++) {
         char ch = work->data[k];
-        if (ch != ' ' && ch != '\t' && ch != '\r')
+        if (!is_row_space(ch))
             blank = 0;
         if (ch == '|')
             pipe = 1;
@@ -555,7 +561,7 @@ void md_table_finish(struct md_table *t, const struct md_table_context *ctx, str
     int blank = 1, pipe = 0;
     for (size_t k = 0; k < tail->len; k++) {
         char ch = tail->data[k];
-        if (ch != ' ' && ch != '\t' && ch != '\r')
+        if (!is_row_space(ch))
             blank = 0;
         if (ch == '|')
             pipe = 1;
