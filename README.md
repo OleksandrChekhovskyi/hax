@@ -40,21 +40,25 @@ like this.
 ## Install
 
 hax runs on Linux, macOS, FreeBSD, and OpenBSD; on Windows, use it under
-[WSL](https://learn.microsoft.com/en-us/windows/wsl/). The BSDs build from source only.
+[WSL](https://learn.microsoft.com/en-us/windows/wsl/).
 
-With [Homebrew](https://brew.sh) (macOS or Linux):
+The following packages are updated automatically with each stable release:
 
 ```sh
-brew install oleksandrchekhovskyi/hax/hax
+brew install oleksandrchekhovskyi/hax/hax   # macOS and Linux
+yay -S hax                                  # Arch Linux (AUR)
 ```
 
-On Arch Linux, hax is in the [AUR](https://aur.archlinux.org/packages/hax) as `hax`.
+Some distributions also package `hax` independently. Check your package manager for availability
+and version.
 
-Alternatively, prebuilt binaries for Linux (x86_64 and aarch64) and macOS (Apple Silicon) are
-available from the [latest release](https://github.com/OleksandrChekhovskyi/hax/releases/latest):
-unpack the `hax` binary into any directory on your `PATH`. The Linux binaries are fully static,
-and the macOS one needs only libraries that ship with macOS. If macOS refuses to run a binary
-downloaded through a browser, clear its quarantine flag with `xattr -d com.apple.quarantine hax`.
+### Prebuilt binaries
+
+Prebuilt binaries for Linux (x86_64 and aarch64) and macOS (Apple Silicon) are available from the
+[latest release](https://github.com/OleksandrChekhovskyi/hax/releases/latest): unpack the `hax`
+binary into any directory on your `PATH`. The Linux binaries are fully static, and the macOS one
+needs only libraries that ship with macOS. If macOS refuses to run a binary downloaded through a
+browser, clear its quarantine flag with `xattr -d com.apple.quarantine hax`.
 
 ### From source
 
