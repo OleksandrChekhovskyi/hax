@@ -27,6 +27,8 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 ### Changed
 
+- llama.cpp shows a split model by its name, without the `-00001-of-00002` shard suffix of its
+  file name.
 - An effort the model doesn't offer becomes the nearest level in the direction it leans (`xhigh`
   prefers `max` to `high`) and no longer falls to `none`, which turned reasoning off.
 - The shorter default system prompt emphasizes focused, readable changes and reviews that lead

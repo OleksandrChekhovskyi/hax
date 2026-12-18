@@ -56,6 +56,12 @@ static void test_model_label(void)
     expect_label("owner/model", "owner/model");
     expect_label("/models/model.bin", "/models/model.bin");
     expect_label(".gguf", ".gguf");
+
+    expect_label("/models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+                 "Qwen4-35B-A3B-UD-Q4_K_XL");
+    expect_label("/models/-00001-of-00002.gguf", "-00001-of-00002");
+    expect_label("/models/model-1-of-2.gguf", "model-1-of-2");
+    expect_label("/models/model-0000a-of-00002.gguf", "model-0000a-of-00002");
 }
 
 static void test_model_warning(void)

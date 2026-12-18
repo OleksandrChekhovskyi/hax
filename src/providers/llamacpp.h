@@ -52,8 +52,8 @@ void llamacpp_parse_model(const json_t *entry, struct model_info *info);
 /* Return an allocated warning that displays GGUF model paths as extensionless filenames. */
 char *llamacpp_model_warning(const char *configured_model, const char *served_model);
 
-/* Return an allocated display label. GGUF paths become extensionless filenames; other IDs are
- * copied unchanged. */
+/* Return an allocated display label. GGUF paths become filenames without the extension or a split
+ * model's shard suffix; other IDs are copied unchanged. */
 char *llamacpp_model_label(struct provider *provider, const char *model);
 
 /* Return an allocated /props sibling URL, adding an encoded model query when nonempty. */

@@ -337,6 +337,23 @@ void llamacpp_parse_model(const json_t *entry, struct model_info *info)
     }
 }
 
+/* llama.cpp names each file of a split model <name>-%05d-of-%05d.gguf. */
+static size_t without_split_suffix(const char *stem, size_t stem_length)
+{
+    static const char PATTERN[] = "-#####-of-#####";
+    size_t suffix_length = sizeof(PATTERN) - 1;
+    if (stem_length <= suffix_length)
+        return stem_length;
+    const char *suffix = stem + stem_length - suffix_length;
+    for (size_t i = 0; i < suffix_length; i++) {
+        int matches =
+            PATTERN[i] == '#' ? isdigit((unsigned char)suffix[i]) : suffix[i] == PATTERN[i];
+        if (!matches)
+            return stem_length;
+    }
+    return stem_length - suffix_length;
+}
+
 char *llamacpp_model_label(struct provider *provider, const char *model)
 {
     static const char GGUF_EXTENSION[] = ".gguf";
@@ -357,6 +374,7 @@ char *llamacpp_model_label(struct provider *provider, const char *model)
     size_t stem_length = (size_t)(model + model_length - extension_length - filename);
     if (stem_length == 0)
         return xstrdup(model);
+    stem_length = without_split_suffix(filename, stem_length);
     char *label = xmalloc(stem_length + 1);
     memcpy(label, filename, stem_length);
     label[stem_length] = '\0';
