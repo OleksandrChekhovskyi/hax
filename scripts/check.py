@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Build, test, and lint driver behind the Makefile.
 
-Usage: [BUILD_DIR=dir] [V=1] scripts/check.py build|lint
-       [BUILD_DIR=dir] [V=1] scripts/check.py test [name...]
+Usage: [BUILD_DIR=dir] [PREFIX=dir] [V=1] scripts/check.py build|lint
+       [BUILD_DIR=dir] [PREFIX=dir] [V=1] scripts/check.py test [name...]
+
+Configuration stays with meson. The preset build directories set themselves up on first use,
+and PREFIX sets the install prefix, at setup or by reconfiguring when it differs; the directory
+keeps it, as meson does. Any other directory or option is `meson setup` or `meson configure`,
+which later runs respect.
 
 Output takes one of three modes:
 
@@ -560,10 +565,30 @@ def llvm_tool(name: str) -> str:
     sys.exit(f"error: {name} not found; see the development tools section in README.md")
 
 
+def kept_prefix(prefix: str) -> str:
+    """The prefix as meson keeps it: with `~` expanded and one trailing slash dropped.
+
+    Unlike normpath, this leaves `..` alone, which past a symlink can name a different directory.
+    """
+    prefix = os.path.expanduser(prefix)
+    return prefix[:-1] if len(prefix) > 1 and prefix.endswith("/") else prefix
+
+
+def configured_prefix(build_dir: str) -> str:
+    result = subprocess.run(
+        ["meson", "introspect", "--buildoptions", build_dir],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return next(opt["value"] for opt in json.loads(result.stdout) if opt["name"] == "prefix")
+
+
 class Checker:
-    def __init__(self, console: Console, build_dir: str) -> None:
+    def __init__(self, console: Console, build_dir: str, prefix: str = "") -> None:
         self.console = console
         self.build_dir = build_dir
+        self.prefix = prefix
         self.suffix = "" if build_dir == DEFAULT_BUILD_DIR else f" ({build_dir})"
 
     def step(
@@ -588,11 +613,18 @@ class Checker:
             )
         waiting = f"waiting for another check in {self.build_dir}"
         lock_build_dir(self.build_dir, lambda: self.console.result(waiting))  # held until exit
+        prefix_option = [f"--prefix={self.prefix}"] if self.prefix else []
         if configured.exists():
+            if prefix_option and configured_prefix(self.build_dir) != kept_prefix(self.prefix):
+                self.console.status(f"configure {self.build_dir}")
+                cmd = ["meson", "configure", self.build_dir, *prefix_option]
+                self.step(f"configure FAILED{self.suffix}", cmd, Buffer(self.console))
+                if announce:
+                    self.console.result(f"configure OK{self.suffix}: prefix {self.prefix}")
             return
         assert options is not None  # an unconfigured directory without a preset exited above
         self.console.status(f"setup {self.build_dir}")
-        cmd = ["meson", "setup", self.build_dir, *options]
+        cmd = ["meson", "setup", self.build_dir, *options, *prefix_option]
         self.step(f"setup FAILED{self.suffix}", cmd, Buffer(self.console))
         if announce:
             self.console.result(f"setup OK{self.suffix}")
@@ -729,7 +761,7 @@ def main(argv: list[str]) -> int:
     os.environ["PYTHONUNBUFFERED"] = "1"
     build_dir = canonical_build_dir(os.environ.get("BUILD_DIR") or DEFAULT_BUILD_DIR)
     console = Console(detect_mode(), rebase_prefix(build_dir))
-    checker = Checker(console, build_dir)
+    checker = Checker(console, build_dir, os.environ.get("PREFIX", ""))
     try:
         if action == "build":
             checker.build()

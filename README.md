@@ -66,12 +66,23 @@ git clone https://github.com/OleksandrChekhovskyi/hax.git
 cd hax
 scripts/install_deps.sh   # Debian/Ubuntu, Fedora, Arch, openSUSE, Alpine, macOS, FreeBSD, OpenBSD
 make                      # the binary is now at ./build/hax
-make install              # optional; may prompt for sudo
 ```
 
 `scripts/install_deps.sh` installs the build dependencies — a C compiler, `libcurl`,
 `jansson`, `meson`, `ninja`, and `pkg-config` — plus `fzf`, which hax uses for `@file`
 completion when available. On other platforms, install those packages by hand and run `make`.
+
+To install, build the optimized release configuration, which goes in `build-release`:
+
+```sh
+BUILD_DIR=build-release make install                     # under /usr/local; may prompt for sudo
+PREFIX=~/.local BUILD_DIR=build-release make install     # or under a prefix of your choice
+```
+
+The build directory remembers its prefix, so later installs from it go to the same place.
+`BUILD_DIR=build-release make uninstall` removes what the last install from that directory put in
+place; under `/usr/local`, run it with `sudo`. For other install options, configure the build
+directory with `meson configure`.
 
 To run the latest source, `make symlink` links the built binary into `~/.local/bin`, so each
 `git pull && make` updates the `hax` on your `PATH`. To work on hax itself, see

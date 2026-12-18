@@ -156,6 +156,33 @@ class MainTest(unittest.TestCase):
         self.assertIn("takes only test names", stderr.getvalue())
 
 
+class SetupPrefixTest(unittest.TestCase):
+    def test_prefix_applies_at_setup_and_reconfigures_only_when_it_differs(self) -> None:
+        with tempfile.TemporaryDirectory() as project:
+            Path(project, "meson.build").write_text("project('t')\n")
+            out = io.StringIO()
+            console = check.Console(check.Mode.COMPACT, "", out, io.StringIO())
+            cwd = os.getcwd()
+            os.chdir(project)
+            try:
+                # Each setup holds its lock until the process exits, which would stop the next.
+                with (
+                    mock.patch.dict(check.PRESETS, {"b": []}, clear=True),
+                    mock.patch.object(check, "lock_build_dir"),
+                    mock.patch.dict(os.environ, {"HOME": "/home/t"}),
+                ):
+                    # Unchanged only if it compares as meson keeps it: `~` expanded, `..` kept, and
+                    # the trailing slash dropped.
+                    check.Checker(console, "b", "~/one/../two/").setup()
+                    check.Checker(console, "b", "~/one/../two/").setup()
+                    check.Checker(console, "b", "/opt/three").setup()
+                    check.Checker(console, "b").setup()
+            finally:
+                os.chdir(cwd)
+            results = ["setup OK (b)", "configure OK (b): prefix /opt/three"]
+            self.assertEqual(out.getvalue().splitlines(), results)
+
+
 class LockTest(unittest.TestCase):
     def test_a_second_run_waits_until_the_first_releases_the_build_dir(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
