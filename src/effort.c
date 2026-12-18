@@ -41,6 +41,32 @@ int effort_set_has(const struct effort_set *set, const char *level)
     return 0;
 }
 
+/* The offered level at ladder `rank`, borrowed from `set`. Never "none": it turns reasoning off
+ * rather than standing in for another level. */
+static const char *offered_at(const struct effort_set *set, int rank)
+{
+    if (rank < 0 || rank >= (int)EFFORT_LADDER_N || strcmp(EFFORT_LADDER[rank], "none") == 0)
+        return NULL;
+    for (size_t i = 0; i < set->count; i++)
+        if (strcmp(set->values[i], EFFORT_LADDER[rank]) == 0)
+            return set->values[i];
+    return NULL;
+}
+
+/* The offered level nearest `from` stepping by `step`, through rank `last` inclusive. */
+static const char *offered_toward(const struct effort_set *set, int from, int step, int last)
+{
+    for (int rank = from + step; step > 0 ? rank <= last : rank >= last; rank += step) {
+        const char *level = offered_at(set, rank);
+        if (level)
+            return level;
+    }
+    return NULL;
+}
+
+/* "medium" is the usual working level, so a request off it says which way to lean: round away from
+ * medium first, then back toward it but not past it. Medium itself takes the nearest level, the
+ * higher on a tie. */
 const char *effort_clamp(const struct effort_set *set, const char *requested)
 {
     if (!set->known || set->count == 0 || !requested || !*requested)
@@ -48,26 +74,27 @@ const char *effort_clamp(const struct effort_set *set, const char *requested)
     if (effort_set_has(set, requested))
         return requested;
 
-    int requested_rank = effort_rank(requested);
-    if (requested_rank < 0)
+    int rank = effort_rank(requested);
+    if (rank < 0)
         return NULL;
 
-    const char *lower = NULL;
-    const char *upper = NULL;
-    int lower_rank = -1;
-    int upper_rank = 0;
-    for (size_t i = 0; i < set->count; i++) {
-        int rank = effort_rank(set->values[i]);
-        if (rank < 0)
-            continue;
-        if (rank <= requested_rank && rank > lower_rank) {
-            lower = set->values[i];
-            lower_rank = rank;
-        }
-        if (rank > requested_rank && (!upper || rank < upper_rank)) {
-            upper = set->values[i];
-            upper_rank = rank;
-        }
+    int top = (int)EFFORT_LADDER_N - 1;
+    int medium = effort_rank("medium");
+    const char *level;
+    if (rank > medium) {
+        level = offered_toward(set, rank, 1, top);
+        return level ? level : offered_toward(set, rank, -1, medium);
     }
-    return lower ? lower : upper;
+    if (rank < medium) {
+        level = offered_toward(set, rank, -1, 0);
+        return level ? level : offered_toward(set, rank, 1, medium);
+    }
+    for (int distance = 1; distance <= top; distance++) {
+        level = offered_at(set, rank + distance);
+        if (!level)
+            level = offered_at(set, rank - distance);
+        if (level)
+            return level;
+    }
+    return NULL;
 }

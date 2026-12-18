@@ -28,9 +28,10 @@ int effort_set_add(struct effort_set *set, const char *level);
 /* Return whether the known set contains `level`. */
 int effort_set_has(const struct effort_set *set, const char *level);
 
-/* Return `requested` when offered; otherwise return the nearest lower known level, or the nearest
- * higher level when none is lower. Returns NULL for an empty set or an unrecognized request. The
- * result is borrowed from `set`, except when returning `requested` unchanged. */
+/* Return `requested` when offered, or else the offered level that best keeps its intent; "none"
+ * only when requested. Returns NULL, leaving the provider default, when no level fits or the
+ * request is unrecognized. The result is borrowed from `set`, except when returning `requested`
+ * unchanged. */
 const char *effort_clamp(const struct effort_set *set, const char *requested);
 
 #endif /* HAX_EFFORT_H */

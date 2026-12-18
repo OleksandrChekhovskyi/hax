@@ -23,6 +23,8 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 ### Changed
 
+- An effort the model doesn't offer becomes the nearest level in the direction it leans (`xhigh`
+  prefers `max` to `high`) and no longer falls to `none`, which turned reasoning off.
 - The shorter default system prompt emphasizes focused, readable changes and reviews that lead
   with findings. It leaves the choice of checks to the task and your project's guidance.
 - The `edit` tool can also make several replacements to one file in a call, applied in order and

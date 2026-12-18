@@ -390,21 +390,20 @@ static void test_resolve_effort(void)
 
     /* a provider with no effort ladder (NULL hook, or one that reports zero
      * levels) never resolves an effort — even one persisted in config — so a
-     * stale value can't leak onto e.g. llama.cpp / ollama. */
+     * stale value can't leak onto e.g. ollama. */
     setenv("HAX_EFFORT", "high", 1);
     struct provider p3 = {.name = "test", .default_effort = "high", .list_efforts = NULL};
     expect_effort(&p3, "m", NULL);
 
-    /* A stale pick carried over from another backend lands on the nearest
-     * level offered rather than being sent verbatim. test_list_efforts
-     * offers {low, high}, so "medium" rounds down and keeps the user's
-     * intent instead of reverting to the provider default. */
-    setenv("HAX_EFFORT", "medium", 1);
+    /* A stale pick carried over from another backend is rounded onto an
+     * offered level (effort_clamp owns the rule) rather than sent verbatim
+     * or reverted to the provider default. test_list_efforts offers
+     * {low, high}. */
+    setenv("HAX_EFFORT", "minimal", 1);
     expect_effort(&p, "m", "low");
     expect_effort(&p2, "m", "low");
-    /* Above everything offered clamps down too. */
     setenv("HAX_EFFORT", "xhigh", 1);
-    expect_effort(&p, "m", "high");
+    expect_effort(&p2, "m", "high");
     /* A name with no place in the ladder can't be clamped, so the provider
      * default answers — and when there is none, nothing is sent. */
     setenv("HAX_EFFORT", "ludicrous", 1);

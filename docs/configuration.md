@@ -44,6 +44,10 @@ Sources behave as follows:
 - `config.json` should hold durable defaults, provider definitions, and presets. Do not edit
   `state.json` by hand.
 
+An effort the model doesn't offer, such as one carried over from another model, becomes the nearest
+level in the direction it leans (`xhigh` prefers `max` to `high`), or the provider's default when
+none fits. Reasoning is turned off only when you choose `none`.
+
 In the REPL, `/config` shows each registered setting's resolved value, source, and description. It
 also identifies settings that can be changed for the running process:
 
