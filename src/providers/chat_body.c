@@ -320,8 +320,12 @@ enum chat_reasoning_format chat_reasoning_format_parse(const char *value,
         return CHAT_REASONING_FLAT;
     if (strcasecmp(value, "nested") == 0)
         return CHAT_REASONING_NESTED;
+    if (strcasecmp(value, "chat-template") == 0)
+        return CHAT_REASONING_CHAT_TEMPLATE;
 
-    hax_warn("unknown reasoning format %s (expected 'flat' or 'nested') — using default", value);
+    hax_warn("unknown reasoning format %s (expected 'flat', 'nested', or 'chat-template') — using "
+             "default",
+             value);
     return fallback;
 }
 
@@ -334,6 +338,15 @@ void chat_apply_reasoning(json_t *body, enum chat_reasoning_format format, const
     case CHAT_REASONING_FLAT:
         json_object_set_new(body, "reasoning_effort", json_string(effort));
         break;
+    case CHAT_REASONING_CHAT_TEMPLATE: {
+        json_object_set_new(body, "reasoning_effort", json_string(effort));
+        /* llama.cpp reads reasoning_effort only to turn thinking off, and while thinking is off
+         * a template rejects any other level. */
+        int enabled = strcmp(effort, "none") != 0;
+        json_object_set_new(body, "chat_template_kwargs",
+                            json_pack("{s:b}", "enable_thinking", enabled));
+        break;
+    }
     case CHAT_REASONING_NESTED: {
         int enabled = strcmp(effort, "none") != 0;
         json_t *reasoning = json_pack("{s:b}", "enabled", enabled);

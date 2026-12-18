@@ -48,7 +48,7 @@ struct provider_def {
      * drops them. */
     const char *cache;
     int request_cost;             /* chat: request provider-reported per-response cost */
-    const char *reasoning_format; /* "flat"/"nested"; NULL → flat */
+    const char *reasoning_format; /* "flat"/"nested"/"chat-template"; NULL → flat */
     /* Chat message member that carries prior reasoning back, whichever member it streamed in;
      * NULL reuses the streamed one. providers.<id>.reasoning_roundtrip overrides either way. */
     const char *reasoning_roundtrip;

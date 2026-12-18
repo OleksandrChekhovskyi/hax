@@ -344,7 +344,7 @@ Keys in the `providers.openai-compatible` block:
 | `api_key` | `HAX_OPENAI_API_KEY` | — | Bearer token. Does not inherit `OPENAI_API_KEY`. |
 | `display_name` | `HAX_OPENAI_DISPLAY_NAME` | — | Banner and picker name. |
 | `api` | `HAX_OPENAI_API` | `chat` | `chat` (Chat Completions) or `responses`. |
-| `reasoning_format` | `HAX_OPENAI_REASONING_FORMAT` | `flat` | Effort request shape: `flat` or `nested`. |
+| `reasoning_format` | `HAX_OPENAI_REASONING_FORMAT` | `flat` | Effort request shape: `flat`, `nested`, or `chat-template`. |
 | `reasoning_roundtrip` | `HAX_OPENAI_REASONING_ROUNDTRIP` | `auto` | Replay reasoning text: `auto`, `off`, or a field name. |
 | `reasoning_required` | `HAX_OPENAI_REASONING_REQUIRED` | `auto` | Send the reasoning field on every assistant message, even empty; `auto` follows the catalog per model. |
 | `send_cache_key` | `HAX_OPENAI_SEND_CACHE_KEY` | `auto` | Send a stable prompt-cache key. |

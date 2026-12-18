@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "providers/llamacpp.h"
 
+#include <ctype.h>
 #include <jansson.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +12,7 @@
 
 #include "config.h"
 #include "diag.h"
+#include "effort.h"
 #include "provider.h"
 #include "xalloc.h"
 #include "providers/http_provider.h"
@@ -230,15 +232,72 @@ static int reconcile_configured_model(const char *base_url, const char *api_key,
     return result;
 }
 
+static int is_identifier_char(char c)
+{
+    return isalnum((unsigned char)c) || c == '_';
+}
+
+/* A member (`ns.enable_thinking`) or a keyword argument (`namespace(enable_thinking=true)`) only
+ * shares the name; assignments are skipped too, as every read of an assigned variable counts. */
+static int source_reads(const char *source, const char *variable)
+{
+    size_t length = strlen(variable);
+    for (const char *at = strstr(source, variable); at; at = strstr(at + 1, variable)) {
+        if (at > source && (is_identifier_char(at[-1]) || at[-1] == '.'))
+            continue;
+        const char *after = at + length;
+        if (is_identifier_char(*after))
+            continue;
+        while (isspace((unsigned char)*after))
+            after++;
+        if (after[0] == '=' && after[1] != '=')
+            continue;
+        return 1;
+    }
+    return 0;
+}
+
+/* Whether either chat template reads the top-level Jinja `variable`. */
+static int template_reads(const json_t *props, const char *variable)
+{
+    static const char *const MEMBERS[] = {"chat_template", "chat_template_tool_use"};
+    for (size_t i = 0; i < sizeof(MEMBERS) / sizeof(MEMBERS[0]); i++) {
+        const char *source = json_string_value(json_object_get(props, MEMBERS[i]));
+        if (source && source_reads(source, variable))
+            return 1;
+    }
+    return 0;
+}
+
+/* The server answers "none" by setting enable_thinking=false, which only a template that reads it
+ * (or renders "none" as a level of its own) honors. Older servers report no levels. */
+static void parse_efforts(const json_t *props, struct effort_set *efforts)
+{
+    efforts->known = 1;
+    json_t *caps = json_object_get(props, "chat_template_caps");
+    json_t *levels = json_object_get(caps, "reasoning_effort_levels");
+    if (template_reads(props, "enable_thinking"))
+        effort_set_add(efforts, "none");
+    size_t i;
+    json_t *level;
+    json_array_foreach(levels, i, level)
+    {
+        if (json_is_string(level))
+            effort_set_add(efforts, json_string_value(level));
+    }
+}
+
 /* default_generation_settings.n_ctx is llama-server's stable runtime context-window field. Vision
  * support depends on the loaded mmproj projector and cannot come from a model catalog. Older
  * servers omit these fields, leaving the capabilities unknown. */
-static void parse_props(const char *body, const char *model, struct model_info *model_info)
+void llamacpp_parse_props(const char *body, const char *model, struct model_info *model_info)
 {
     (void)model;
     json_t *root = json_loads(body, 0, NULL);
     if (!root)
         return;
+
+    parse_efforts(root, &model_info->efforts);
 
     json_t *settings = json_object_get(root, "default_generation_settings");
     json_t *context = settings ? json_object_get(settings, "n_ctx") : NULL;
@@ -321,7 +380,7 @@ int llamacpp_probe_model(struct provider *provider, const char *model, struct mo
     string_array_free(extra_headers);
     free(authorization);
     probe->timeout_s = MODEL_METADATA_TIMEOUT_S;
-    probe->parse = parse_props;
+    probe->parse = llamacpp_parse_props;
     return 0;
 }
 

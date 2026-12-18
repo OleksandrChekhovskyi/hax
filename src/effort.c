@@ -41,6 +41,14 @@ int effort_set_has(const struct effort_set *set, const char *level)
     return 0;
 }
 
+int effort_set_graded(const struct effort_set *set)
+{
+    for (size_t i = 0; i < set->count; i++)
+        if (strcmp(set->values[i], "none") != 0)
+            return 1;
+    return 0;
+}
+
 /* The offered level at ladder `rank`, borrowed from `set`. Never "none": it turns reasoning off
  * rather than standing in for another level. */
 static const char *offered_at(const struct effort_set *set, int rank)

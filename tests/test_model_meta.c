@@ -576,7 +576,7 @@ static void test_incomplete_report_still_probes(void)
 static void test_provider_without_levels_stays_without_them(void)
 {
     static const char *const reported[] = {"low", "high", NULL};
-    struct provider p = make_provider("llama.cpp", list_no_efforts);
+    struct provider p = make_provider("ollama", list_no_efforts);
     store_efforts(&p, "qwen3", reported);
     struct effort_set levels;
     model_meta_efforts(&p, "qwen3", &levels);

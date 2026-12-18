@@ -149,8 +149,9 @@ static const struct provider_def DEFS[] = {
         /* llama-server has no per-request context-size control. */
         .length_hint = "llama-server's context is full — restart it with a larger "
                        "-c / --ctx-size",
-        /* Local reasoning is a per-model server toggle, not a categorical effort. */
-        .no_efforts = 1,
+        /* Effort levels come per model from /props, and the server leaves the chat template's
+         * thinking switch to the client. */
+        .reasoning_format = "chat-template",
         .parse_model = llamacpp_parse_model,
         .probe_model = llamacpp_probe_model,
         .model_label = llamacpp_model_label,

@@ -540,6 +540,8 @@ static void test_reasoning_format_parse(void)
     EXPECT(chat_reasoning_format_parse("NESTED", CHAT_REASONING_FLAT) == CHAT_REASONING_NESTED);
     EXPECT(chat_reasoning_format_parse(NULL, CHAT_REASONING_NESTED) == CHAT_REASONING_NESTED);
     EXPECT(chat_reasoning_format_parse("", CHAT_REASONING_FLAT) == CHAT_REASONING_FLAT);
+    EXPECT(chat_reasoning_format_parse("chat-template", CHAT_REASONING_FLAT) ==
+           CHAT_REASONING_CHAT_TEMPLATE);
     EXPECT(chat_reasoning_format_parse("invalid", CHAT_REASONING_NESTED) == CHAT_REASONING_NESTED);
 }
 
@@ -549,10 +551,13 @@ static void test_reasoning_effort_unset_omitted(void)
     for (size_t i = 0; i < 2; i++) {
         json_t *flat = encode_reasoning(CHAT_REASONING_FLAT, empties[i]);
         json_t *nested = encode_reasoning(CHAT_REASONING_NESTED, empties[i]);
+        json_t *chat_template = encode_reasoning(CHAT_REASONING_CHAT_TEMPLATE, empties[i]);
         EXPECT(json_object_size(flat) == 0);
         EXPECT(json_object_size(nested) == 0);
+        EXPECT(json_object_size(chat_template) == 0);
         json_decref(flat);
         json_decref(nested);
+        json_decref(chat_template);
     }
 }
 
@@ -565,6 +570,22 @@ static void test_reasoning_effort_flat(void)
 
     body = encode_reasoning(CHAT_REASONING_FLAT, "none");
     EXPECT_STR_EQ(json_string_value(json_object_get(body, "reasoning_effort")), "none");
+    json_decref(body);
+}
+
+static void test_reasoning_effort_chat_template(void)
+{
+    json_t *body = encode_reasoning(CHAT_REASONING_CHAT_TEMPLATE, "low");
+    EXPECT_STR_EQ(json_string_value(json_object_get(body, "reasoning_effort")), "low");
+    json_t *kwargs = json_object_get(body, "chat_template_kwargs");
+    EXPECT(json_object_size(kwargs) == 1);
+    EXPECT(json_is_true(json_object_get(kwargs, "enable_thinking")));
+    json_decref(body);
+
+    body = encode_reasoning(CHAT_REASONING_CHAT_TEMPLATE, "none");
+    EXPECT_STR_EQ(json_string_value(json_object_get(body, "reasoning_effort")), "none");
+    kwargs = json_object_get(body, "chat_template_kwargs");
+    EXPECT(json_is_false(json_object_get(kwargs, "enable_thinking")));
     json_decref(body);
 }
 
@@ -708,6 +729,7 @@ int main(void)
     test_reasoning_format_parse();
     test_reasoning_effort_unset_omitted();
     test_reasoning_effort_flat();
+    test_reasoning_effort_chat_template();
     test_reasoning_effort_nested();
     test_reasoning_effort_nested_none_disables();
     test_cache_breakpoints_system_and_tail();

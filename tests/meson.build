@@ -208,6 +208,7 @@ e2e_scenarios = [
     'oneshot',
     'repl_compact',
     'repl_complete',
+    'repl_effort',
     'repl_interrupt',
     'repl_metadata',
     'repl_notify',

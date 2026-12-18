@@ -28,6 +28,9 @@ int effort_set_add(struct effort_set *set, const char *level);
 /* Return whether the known set contains `level`. */
 int effort_set_has(const struct effort_set *set, const char *level);
 
+/* Return whether the set offers a level other than "none", which only turns reasoning off. */
+int effort_set_graded(const struct effort_set *set);
+
 /* Return `requested` when offered, or else the offered level that best keeps its intent; "none"
  * only when requested. Returns NULL, leaving the provider default, when no level fits or the
  * request is unrecognized. The result is borrowed from `set`, except when returning `requested`

@@ -12,6 +12,9 @@
 enum chat_reasoning_format {
     CHAT_REASONING_FLAT = 0, /* reasoning_effort: <effort> */
     CHAT_REASONING_NESTED,   /* reasoning: {enabled: bool, effort?: <effort>} */
+    /* FLAT plus chat_template_kwargs: {enable_thinking: bool}, for servers that render the model's
+     * own template and leave its thinking switch to the client. */
+    CHAT_REASONING_CHAT_TEMPLATE,
 };
 
 enum chat_replay_mode {

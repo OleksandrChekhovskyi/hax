@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "diag.h"
+#include "effort.h"
 #include "harness.h"
 #include "provider.h"
 #include "providers/http_provider.h"
@@ -213,6 +214,82 @@ static void test_parse_model_single_mode(void)
     json_decref(entry);
 }
 
+static void parse_props(const char *body, struct model_info *info)
+{
+    model_info_init(info);
+    llamacpp_parse_props(body, "model", info);
+}
+
+/* `expected` is NULL-terminated, in report order. */
+static void expect_efforts(const struct effort_set *efforts, const char *const *expected)
+{
+    EXPECT(efforts->known);
+    size_t count = 0;
+    while (expected[count])
+        count++;
+    EXPECT(efforts->count == count);
+    for (size_t i = 0; i < count && i < efforts->count; i++)
+        EXPECT_STR_EQ(efforts->values[i], expected[i]);
+}
+
+static void test_parse_props(void)
+{
+    struct model_info info;
+    parse_props("{\"default_generation_settings\": {\"n_ctx\": 131072},"
+                "\"modalities\": {\"vision\": true},"
+                "\"chat_template\": \"{% if enable_thinking %}\","
+                "\"chat_template_caps\": {\"reasoning_effort_levels\": [\"low\", \"high\", 7]}}",
+                &info);
+    EXPECT(info.context == 131072);
+    EXPECT(info.image_input == PROVIDER_CAP_YES);
+    expect_efforts(&info.efforts, (const char *const[]){"none", "low", "high", NULL});
+    model_info_clear(&info);
+}
+
+/* "none" needs a template that reads enable_thinking, in either template, or renders "none" as a
+ * level of its own; a response without either still settles the levels as empty. */
+static void test_parse_props_thinking_switch(void)
+{
+    struct model_info info;
+    parse_props("{\"chat_template_tool_use\": \"{{ enable_thinking }}\","
+                "\"chat_template_caps\": {\"reasoning_effort_levels\": []}}",
+                &info);
+    expect_efforts(&info.efforts, (const char *const[]){"none", NULL});
+    model_info_clear(&info);
+
+    parse_props("{\"chat_template\": \"plain\","
+                "\"chat_template_caps\": {\"reasoning_effort_levels\": [\"none\"]}}",
+                &info);
+    expect_efforts(&info.efforts, (const char *const[]){"none", NULL});
+    model_info_clear(&info);
+
+    parse_props("{\"chat_template\": \"plain\"}", &info);
+    expect_efforts(&info.efforts, (const char *const[]){NULL});
+    model_info_clear(&info);
+}
+
+/* Only a read of the request variable counts: an assignment, a namespace member, and a keyword
+ * argument merely share its name. */
+static void test_parse_props_template_reads(void)
+{
+    struct model_info info;
+    parse_props("{\"chat_template\": \"{%- set ns = namespace(enable_thinking=true) -%}"
+                "{%- if ns.enable_thinking is false -%}{% set enable_thinking_x = 1 %}\"}",
+                &info);
+    expect_efforts(&info.efforts, (const char *const[]){NULL});
+    model_info_clear(&info);
+
+    parse_props(
+        "{\"chat_template\": \"{%- set enable_thinking = enable_thinking | default(none) -%}\"}",
+        &info);
+    expect_efforts(&info.efforts, (const char *const[]){"none", NULL});
+    model_info_clear(&info);
+
+    parse_props("{\"chat_template\": \"{% if enable_thinking == false %}\"}", &info);
+    expect_efforts(&info.efforts, (const char *const[]){"none", NULL});
+    model_info_clear(&info);
+}
+
 static void test_unscoped_props_url(void)
 {
     char *url = llamacpp_props_url("http://127.0.0.1:18080/v1", NULL);
@@ -273,7 +350,7 @@ static void test_def_construction(void)
         EXPECT(provider->model_label == llamacpp_model_label);
         EXPECT(!provider->model_discovered);
         const char *const *efforts = NULL;
-        EXPECT(provider->list_efforts(provider, &efforts) == 0);
+        EXPECT(provider->list_efforts(provider, &efforts) > 0);
         provider->destroy(provider);
     }
 
@@ -301,6 +378,9 @@ int main(void)
     test_parse_model_idle_text_only();
     test_parse_model_failed();
     test_parse_model_single_mode();
+    test_parse_props();
+    test_parse_props_thinking_switch();
+    test_parse_props_template_reads();
     test_unscoped_props_url();
     test_model_scoped_props_url();
     test_default_base_url_follows_port();

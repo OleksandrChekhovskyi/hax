@@ -413,18 +413,20 @@ static struct model_pick_result choose_model(struct agent_state *state, struct p
         result.status = PICK_MADE;
         result.model = xstrdup(models[0].id);
         model_meta_store(provider, &models[0]);
-        model_info_free(models, model_count);
-        return result;
+    } else {
+        result = pick_model_from_list(provider, models, model_count, current_model);
     }
-
-    result = pick_model_from_list(provider, models, model_count, current_model);
     model_info_free(models, model_count);
+    /* A listing entry may lack what only a probe learns, such as effort levels; start it now so
+     * the effort picker that follows can wait for it. */
+    if (result.model)
+        model_meta_refresh(provider, result.model);
     return result;
 }
 
 /* Resolve the levels `model` offers. The ladder may come from the catalog or a model probe, and
- * either still in flight would leave the provider's unverified levels, so wait for both; usually a
- * no-op after a model pick. Returns -1 when the wait is interrupted. */
+ * either still in flight would leave the provider's unverified levels, so wait for both. Returns
+ * -1 when the wait is interrupted. */
 static int load_effort_levels(struct agent_state *state, struct provider *provider,
                               const char *model, struct effort_set *levels)
 {
@@ -447,10 +449,12 @@ static void note_no_effort_levels(struct agent_state *state, struct provider *pr
     disp_sync_external_line(&state->render->disp);
 }
 
-/* Offer only effort levels accepted by `model`. A NULL value means provider default. */
+/* Offer only effort levels accepted by `model`. A NULL value means provider default. The picker
+ * that ends /model and /provider (`requested` zero) skips a model that can only turn reasoning
+ * off, keeping a current effort the model still offers. */
 static struct value_pick_result choose_effort(struct agent_state *state, struct provider *provider,
                                               const char *model, const char *current_effort,
-                                              int announce_unavailable)
+                                              int requested)
 {
     struct value_pick_result result = {.status = PICK_NONE};
     struct effort_set levels;
@@ -458,9 +462,11 @@ static struct value_pick_result choose_effort(struct agent_state *state, struct 
         result.status = PICK_CANCELLED;
         return result;
     }
-    if (levels.count == 0) {
-        if (announce_unavailable)
+    if (levels.count == 0 || (!requested && !effort_set_graded(&levels))) {
+        if (requested)
             note_no_effort_levels(state, provider, model);
+        if (current_effort && effort_set_has(&levels, current_effort))
+            result.value = xstrdup(current_effort);
         return result;
     }
 

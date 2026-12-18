@@ -197,6 +197,10 @@ hax reads the context size the server is running with, so no `context_limit` is 
 `llama-server` can choose a small one, for example to fit device memory; if it is too small for an
 agent session, restart the server with a larger `-c` / `--ctx-size`.
 
+`/effort` offers the reasoning levels the model supports, and `none` when it can turn thinking off;
+levels need a recent `llama-server`. The default leaves thinking to the server's `--reasoning` and
+`--reasoning-effort` options.
+
 ## Ollama
 
 `ollama` connects to a local Ollama server, by default at `http://127.0.0.1:11434/v1`:
@@ -327,6 +331,8 @@ hax
 `openai-compatible` requires `HAX_OPENAI_BASE_URL` and sends Chat Completions requests; set
 `HAX_OPENAI_API=responses` for a Responses endpoint. Set `HAX_OPENAI_REASONING_FORMAT=nested` only
 when the server expects `reasoning: {"effort": ...}` instead of a flat `reasoning_effort` field.
+Set it to `chat-template` for a server, such as SGLang, that switches thinking through the model's
+chat template.
 
 `anthropic-compatible` requires `HAX_ANTHROPIC_BASE_URL` and sends Messages requests. It gets the
 first-party thinking and prompt-cache defaults, except that a model the catalog does not list falls

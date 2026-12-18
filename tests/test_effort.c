@@ -29,6 +29,16 @@ static void test_effort_set(void)
     EXPECT(levels.count == EFFORT_MAX_LEVELS);
 }
 
+static void test_effort_set_graded(void)
+{
+    struct effort_set levels = {.known = 1};
+    EXPECT(!effort_set_graded(&levels));
+    effort_set_add(&levels, "none");
+    EXPECT(!effort_set_graded(&levels));
+    effort_set_add(&levels, "low");
+    EXPECT(effort_set_graded(&levels));
+}
+
 static struct effort_set make_set(const char *const *levels)
 {
     struct effort_set set = {.known = 1};
@@ -89,6 +99,7 @@ static void test_effort_clamp(void)
 int main(void)
 {
     test_effort_set();
+    test_effort_set_graded();
     test_effort_clamp();
     T_REPORT();
 }

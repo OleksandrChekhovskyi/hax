@@ -20,6 +20,10 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 - `hax --md [FILE]` prints Markdown formatted on a terminal, as the REPL does, and unchanged when
   piped, so tools can pass their Markdown output through it. Long documents open in your pager.
   `--md=always` formats piped output too, as for `less -R`.
+- With llama.cpp, `/effort` offers the reasoning levels the model supports, such as Qwen4's `low`,
+  `high`, and `xhigh`, and `none` to turn thinking off.
+- `reasoning_format: chat-template` supports OpenAI-compatible servers, such as SGLang, that switch
+  thinking through the model's chat template.
 
 ### Changed
 
