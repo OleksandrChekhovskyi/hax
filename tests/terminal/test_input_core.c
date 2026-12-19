@@ -1138,6 +1138,23 @@ static void test_decode_meta_letters(void)
     EXPECT(decode("\n") == INPUT_ACTION_INSERT_NEWLINE);
 }
 
+static void test_decode_modified_enter(void)
+{
+    EXPECT(decode("[27;2;13~") == INPUT_ACTION_INSERT_NEWLINE); /* xterm modifyOtherKeys */
+    EXPECT(decode("[27;5;13~") == INPUT_ACTION_INSERT_NEWLINE);
+    EXPECT(decode("[13;2u") == INPUT_ACTION_INSERT_NEWLINE); /* CSI u */
+    EXPECT(decode("\x1b[13;2u") == INPUT_ACTION_INSERT_NEWLINE);
+
+    /* Only Enter with a modifier: other keys and unmodified forms stay unbound. */
+    EXPECT(decode("[27;1;13~") == INPUT_ACTION_NONE);
+    EXPECT(decode("[13;1u") == INPUT_ACTION_NONE);
+    EXPECT(decode("[13u") == INPUT_ACTION_NONE);
+    EXPECT(decode("[27;2;9~") == INPUT_ACTION_NONE);
+    EXPECT(decode("[9;2u") == INPUT_ACTION_NONE);
+    EXPECT(decode("[27;2;13u") == INPUT_ACTION_NONE);
+    EXPECT(decode("[27;2;130~") == INPUT_ACTION_NONE);
+}
+
 static void test_decode_paste_begin(void)
 {
     EXPECT(decode("[200~") == INPUT_ACTION_PASTE_BEGIN);
@@ -1352,6 +1369,7 @@ int main(void)
     test_decode_rxvt_tilde_finals();
     test_decode_iterm_meta_prefix();
     test_decode_meta_letters();
+    test_decode_modified_enter();
     test_decode_paste_begin();
     test_decode_focus_reports();
     test_decode_partial_and_unknown();

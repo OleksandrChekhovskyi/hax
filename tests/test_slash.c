@@ -322,7 +322,7 @@ static void test_help_wraps_to_narrow_width(void)
     t_expect_rows_fit(out, 30);
     /* The longest summaries survive the stacked narrow layout intact. */
     EXPECT(strstr(out, "shift-enter") != NULL);
-    EXPECT(strstr(out, "configured to send") != NULL);
+    EXPECT(strstr(out, "steer the model") != NULL);
     free(out);
 }
 
