@@ -256,8 +256,7 @@ static const struct slash_command COMMANDS[] = {
  * everything would push the more useful bindings off the screen. */
 static const struct shortcut SHORTCUTS[] = {
     {.key = "enter", .description = "submit prompt"},
-    {.key = "shift-enter",
-     .description = "insert newline (terminal must be configured to send LF)"},
+    {.key = "shift-enter", .description = "insert newline (or ctrl-j, alt-enter)"},
     {.key = "esc", .description = "pause after the current step to steer the model"},
     {.key = "esc esc", .description = "interrupt model or running tool immediately"},
     {.key = "ctrl-c", .description = "cancel current prompt line"},

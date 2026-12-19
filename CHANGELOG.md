@@ -70,6 +70,8 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 ### Fixed
 
+- Shift-Enter inserts a newline in more terminals, such as foot and Rex, where it used to do
+  nothing.
 - Markdown rendering handles backslash escapes and a few emphasis quirks that garbled text.
 - A Markdown table too wide for the terminal no longer shows a bare colon for an empty header cell
   or a line for an empty value.

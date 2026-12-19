@@ -137,7 +137,7 @@ The editor supports common readline-style movement and history keys. Notable hax
 | Key | Action |
 | --- | --- |
 | Enter | Submit; at a paused empty prompt, continue without adding a message. |
-| Shift-Enter | Insert a newline if the terminal sends LF for it. |
+| Shift-Enter | Insert a newline in supported terminal setups. Otherwise, use Ctrl-J or Alt-Enter, or configure your terminal to send LF. |
 | Up / Down | Recall previous/next prompts. |
 | Ctrl-R | Search prompt history. |
 | Esc | Pause after the current step so you can steer. |
