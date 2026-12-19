@@ -821,6 +821,35 @@ static int parse_xterm_mod(const char *seq, int n)
     return v ? v : 1;
 }
 
+/* Read a decimal CSI parameter of at most three digits, advancing *p past it. Returns -1 when
+ * there is none. */
+static int parse_csi_param(const char **p)
+{
+    int v = -1;
+    for (int i = 0; i < 3 && **p >= '0' && **p <= '9'; i++, (*p)++)
+        v = (v < 0 ? 0 : v * 10) + (**p - '0');
+    return v;
+}
+
+/* Some terminals report Enter with modifiers instead of sending a CR that cannot carry them:
+ * xterm's modifyOtherKeys as "27;<modifier>;13~", and the CSI u form as "13;<modifier>u". Any
+ * modifier inserts a newline, as Alt+Enter does. */
+static int is_modified_enter(const char *seq)
+{
+    const char *p = seq;
+    int code = parse_csi_param(&p);
+    if (*p++ != ';')
+        return 0;
+    int mod = parse_csi_param(&p);
+    if (mod < 2)
+        return 0;
+    if (code == 13)
+        return strcmp(p, "u") == 0;
+    if (code != 27 || *p++ != ';')
+        return 0;
+    return parse_csi_param(&p) == 13 && strcmp(p, "~") == 0;
+}
+
 /* Shift alone remains character motion because the editor has no selection state. */
 static int xterm_mod_implies_word(int mod)
 {
@@ -885,6 +914,8 @@ enum input_action input_core_decode_escape(input_byte_reader read, void *user)
         }
         if (strcmp(seq, "200~") == 0)
             return INPUT_ACTION_PASTE_BEGIN;
+        if (is_modified_enter(seq))
+            return INPUT_ACTION_INSERT_NEWLINE;
 
         /* xterm and rxvt vary the final byte for modified tilde keys, but modifiers do not
          * change these actions. Require a one-digit key code so function keys cannot alias
