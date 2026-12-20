@@ -46,10 +46,11 @@ static size_t advance_cells(const char *str, size_t length, size_t max_cells)
 
 size_t display_cells(const char *str)
 {
-    if (!str)
-        return 0;
+    return str ? display_cells_len(str, strlen(str)) : 0;
+}
 
-    size_t length = strlen(str);
+size_t display_cells_len(const char *str, size_t length)
+{
     size_t offset = 0;
     size_t cells = 0;
     while (offset < length) {

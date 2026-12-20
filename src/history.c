@@ -17,6 +17,7 @@
 #include "render/tool_render.h"
 #include "terminal/ansi.h"
 #include "terminal/input.h"
+#include "terminal/width.h"
 
 static void render_user_message(struct render_ctx *render, const char *text)
 {
@@ -36,7 +37,7 @@ static void render_stored_text(struct render_ctx *render, enum render_mode mode,
         /* Flush deferred markdown before resetting its state for a new block. */
         render_set_mode(render, RENDER_IDLE);
         if (render->md)
-            md_reset(render->md, md_cols());
+            md_reset(render->md, md_cols(), term_width());
         render->stream.answer_started = 0;
     }
     if (mode == RENDER_TEXT) {

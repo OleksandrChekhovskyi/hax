@@ -28,6 +28,7 @@
 #include "system/clock.h"
 #include "terminal/ansi.h"
 #include "terminal/interrupt.h"
+#include "terminal/width.h"
 #include "tools/bash_process.h"
 
 /* 128 + SIGINT, the shell convention for an interrupted command. */
@@ -330,7 +331,7 @@ static int print_assistant_messages(const struct item *items, size_t from, size_
 
         size_t text_len = strlen(text);
         if (formatted) {
-            md_print(stdout, text, text_len, width);
+            md_print(stdout, text, text_len, width, term_width());
         } else {
             fwrite(text, 1, text_len, stdout);
             if (text[text_len - 1] != '\n')

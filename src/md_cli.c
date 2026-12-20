@@ -111,7 +111,7 @@ static int format_for_terminal(const char *text, size_t len, char **formatted,
     int padded = !is_blank(text, len);
     if (padded)
         fputc('\n', out);
-    md_print(out, text, len, md_cols());
+    md_print(out, text, len, md_cols(), term_width());
     if (padded)
         fputc('\n', out);
     int failed = ferror(out);
@@ -141,7 +141,7 @@ static int print_formatted(int fd, const char *name)
     theme_tint_ignore_preset();
     if (!isatty(STDOUT_FILENO)) {
         /* A pipe has no edge to keep a column clear of, so its width is the setting alone. */
-        md_print(stdout, text, len, display_width());
+        md_print(stdout, text, len, display_width(), 0);
         free(text);
         return 0;
     }

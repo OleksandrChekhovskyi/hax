@@ -14,10 +14,15 @@
 #include "terminal/escape.h"
 #include "terminal/theme.h"
 #include "terminal/width.h"
+#include "text/utf8.h"
+#include "text/width.h"
 
 /* Inline markers are short, but a split fence info line can grow indefinitely on malformed
  * input. Keep a bounded lookahead tail and emit excess bytes literally. */
 #define TAIL_MAX 8192
+
+/* Wider than any terminal row, so a longer code word needs no more lookahead to place. */
+#define CODE_WORD_LOOKAHEAD 1024
 
 struct md_renderer {
     md_emit_fn emit_cb;
@@ -254,6 +259,14 @@ static void settle_dash_space(struct md_renderer *m)
     }
 }
 
+/* An owed dash space precedes the run, so it goes out first. */
+static void start_run(struct md_renderer *m, size_t cells)
+{
+    settle_dash_space(m);
+    struct md_wrap_context ctx = wrap_context(m);
+    md_wrap_start_run(&m->wrap, &ctx, (int)cells);
+}
+
 /* The OSC 8 hyperlink carries the whole URL, so it opens in full where the terminal wraps it. */
 static void emit_link(struct md_renderer *m, const char *url, size_t n)
 {
@@ -274,19 +287,29 @@ static void emit_link(struct md_renderer *m, const char *url, size_t n)
     close_link(m);
 }
 
-/* SGR 22 ends bold along with dim, so restore an enclosing bold, bold base, or heading style. */
-static void emit_dim(struct md_renderer *m, const char *s, size_t n)
+static void open_dim(struct md_renderer *m)
 {
     settle_dash_space(m);
     emit_raw(m, ANSI_DIM);
     m->in_dim = 1;
-    emit_text(m, s, n);
+}
+
+/* SGR 22 ends bold along with dim, so restore an enclosing bold, bold base, or heading style. */
+static void close_dim(struct md_renderer *m)
+{
     emit_raw(m, ANSI_BOLD_OFF);
     m->in_dim = 0;
     if (m->in_heading)
         emit_raw(m, theme_open(THEME_HEADING));
     else if (m->in_bold || m->suppress_bold)
         emit_raw(m, ANSI_BOLD);
+}
+
+static void emit_dim(struct md_renderer *m, const char *s, size_t n)
+{
+    open_dim(m);
+    emit_text(m, s, n);
+    close_dim(m);
 }
 
 static void open_code_fence(struct md_renderer *m)
@@ -381,6 +404,33 @@ static void replay_raw(void *user, const char *s, size_t n)
     table_emit_raw(m, s, n);
 }
 
+struct cell_count {
+    struct utf8_cell_stream stream; /* inline code emits a codepoint's bytes one at a time */
+    size_t cells;
+    size_t first_word_cells;
+    int past_first_word;
+};
+
+static void count_cells(const char *bytes, size_t n, int is_raw, void *user)
+{
+    struct cell_count *count = user;
+    if (is_raw)
+        return;
+    for (size_t k = 0; k < n; k++) {
+        const char *unit;
+        size_t unit_len;
+        int cells;
+        if (!utf8_cell_stream_feed(&count->stream, (unsigned char)bytes[k], &unit, &unit_len,
+                                   &cells))
+            continue;
+        count->cells += (size_t)cells;
+        if (unit_len == 1 && unit[0] == ' ')
+            count->past_first_word = 1;
+        else if (!count->past_first_word)
+            count->first_word_cells += (size_t)cells;
+    }
+}
+
 /* Forward a link label's rendering into this renderer's wrapper. */
 static void label_emit(const char *bytes, size_t n, int is_raw, void *user)
 {
@@ -411,7 +461,7 @@ static void render_inline(void *user, const char *s, size_t n, int bold_base, md
                           void *emit_user)
 {
     struct md_renderer *m = user;
-    struct md_renderer *sub = md_new(emit, emit_user, 0);
+    struct md_renderer *sub = md_new(emit, emit_user, 0, 0);
     if (!m->styled)
         md_set_styled(sub, 0);
     sub->inline_only = 1;
@@ -949,24 +999,49 @@ static void emit_inline_link(struct md_renderer *m, const char *s,
     buf_init(&reference);
     if (kind == MD_LINK_FILE &&
         md_link_file_reference(target, target_len, label, label_len, &reference)) {
+        start_run(m, display_cells_len(reference.data, reference.len));
         emit_code(m, reference.data, reference.len);
         buf_free(&reference);
         return;
     }
+    const char *shown = kind == MD_LINK_FILE ? reference.data : target;
+    size_t shown_len = kind == MD_LINK_FILE ? reference.len : target_len;
+    size_t target_cells = display_cells_len(shown, shown_len);
+    int label_bold_base = m->in_bold || m->in_heading || m->suppress_bold;
+    struct cell_count label_count = {0};
+    render_inline(m, label, label_len, label_bold_base, count_cells, &label_count);
+    /* A link that fits on a row wraps as one word. */
+    size_t link_cells = label_count.cells + target_cells + 4;
+    settle_dash_space(m);
+    struct md_wrap_context ctx = wrap_context(m);
+    int whole = md_wrap_run_fits(&m->wrap, &ctx, (int)link_cells);
+    /* A link that does not fit wraps its label instead, starting with the bracket and the label's
+     * first word as one run. */
+    start_run(m, whole ? link_cells : label_count.first_word_cells + 1);
     emit_dim(m, "[", 1);
+    md_wrap_hold_breaks(&m->wrap, whole);
     /* The label's own italic closes the enclosing one, so reopen it. */
     int italic = m->in_italic;
-    render_inline(m, label, label_len, m->in_bold || m->in_heading || m->suppress_bold, label_emit,
-                  m);
+    render_inline(m, label, label_len, label_bold_base, label_emit, m);
     if (italic && !m->in_italic)
         open_italic(m);
-    emit_dim(m, "](", 2);
+    md_wrap_hold_breaks(&m->wrap, 0);
+    /* Otherwise the label stays put and only the parenthesized target is kept whole, so a row may
+     * start before it, where dim is invisible on the blank indent. */
+    open_dim(m);
+    emit_text(m, "]", 1);
+    if (!whole) {
+        md_wrap_keep_row(&m->wrap);
+        start_run(m, target_cells + 2);
+    }
+    emit_text(m, "(", 1);
+    close_dim(m);
     if (kind == MD_LINK_WEB)
-        emit_link(m, target, target_len);
+        emit_link(m, shown, shown_len);
     else if (kind == MD_LINK_FILE)
-        emit_code(m, reference.data, reference.len);
+        emit_code(m, shown, shown_len);
     else
-        emit_text(m, target, target_len);
+        emit_text(m, shown, shown_len);
     emit_dim(m, ")", 1);
     buf_free(&reference);
 }
@@ -1101,6 +1176,15 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
     }
 
     if (c == '`') {
+        /* The span's first word is its unbreakable run, so the span opens once that has arrived. */
+        size_t lookahead_end = remaining > CODE_WORD_LOOKAHEAD ? *i + CODE_WORD_LOOKAHEAD : w->len;
+        size_t word_end = *i + 1;
+        while (word_end < lookahead_end && !is_space(w->data[word_end]) && w->data[word_end] != '`')
+            word_end++;
+        if (word_end >= w->len && !final)
+            return STEP_DEFER;
+        if (word_end > *i + 1)
+            start_run(m, display_cells_len(w->data + *i + 1, word_end - *i - 1));
         open_inline_code(m);
         (*i)++;
         return STEP_ADVANCED;
@@ -1148,6 +1232,7 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
         if (found < 0)
             return STEP_DEFER;
         if (found) {
+            start_run(m, display_cells_len(w->data + *i + 1, end - 1));
             emit_link(m, w->data + *i + 1, end - 1);
             *i += end + 1;
             return STEP_ADVANCED;
@@ -1183,6 +1268,7 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
                     *i = scheme_end;
                     return STEP_ADVANCED;
                 }
+                start_run(m, display_cells_len(w->data + *i, stop - *i));
                 emit_link(m, w->data + *i, stop - *i);
                 *i = stop;
                 return STEP_ADVANCED;
@@ -1216,7 +1302,7 @@ int md_cols(void)
     return w < edge ? w : edge;
 }
 
-struct md_renderer *md_new(md_emit_fn emit_cb, void *user, int wrap_width)
+struct md_renderer *md_new(md_emit_fn emit_cb, void *user, int wrap_width, int edge_cols)
 {
     struct md_renderer *m = xcalloc(1, sizeof(*m));
     m->emit_cb = emit_cb;
@@ -1225,12 +1311,12 @@ struct md_renderer *md_new(md_emit_fn emit_cb, void *user, int wrap_width)
     m->at_blank = 1;
     m->skip_pad = 0;
     m->styled = 1;
-    md_wrap_reset(&m->wrap, wrap_width);
+    md_wrap_reset(&m->wrap, wrap_width, edge_cols);
     md_table_reset(&m->table);
     return m;
 }
 
-void md_reset(struct md_renderer *m, int wrap_width)
+void md_reset(struct md_renderer *m, int wrap_width, int edge_cols)
 {
     buf_reset(&m->tail);
     m->prev_byte = 0;
@@ -1253,7 +1339,7 @@ void md_reset(struct md_renderer *m, int wrap_width)
     m->pending_heading_blank = 0;
     m->at_blank = 1;
     m->skip_pad = 0;
-    md_wrap_reset(&m->wrap, wrap_width);
+    md_wrap_reset(&m->wrap, wrap_width, edge_cols);
     md_table_reset(&m->table);
     m->inline_only = 0;
     m->suppress_bold = 0;
@@ -1397,8 +1483,13 @@ void md_set_styled(struct md_renderer *m, int on)
         return;
     /* Resolve deferred markers under the old SGR mode, then reset at the caller's output seam. */
     md_flush(m);
-    md_reset(m, md_wrap_width(&m->wrap));
+    md_reset(m, md_wrap_width(&m->wrap), md_wrap_edge_cols(&m->wrap));
     m->styled = on;
+}
+
+void md_set_edge_cols(struct md_renderer *m, int edge_cols)
+{
+    md_wrap_set_edge_cols(&m->wrap, edge_cols);
 }
 
 void md_set_whole_input(struct md_renderer *m)

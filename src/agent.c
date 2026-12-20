@@ -90,7 +90,7 @@ void agent_display_refresh(struct agent_state *state)
         render->md = NULL;
     }
     if (md_stdout_formatted())
-        render->md = md_new(md_emit_to_disp, &render->disp, md_cols());
+        render->md = md_new(md_emit_to_disp, &render->disp, md_cols(), term_width());
 }
 
 int agent_wait_model_meta(struct agent_state *state, struct provider *provider)
@@ -302,7 +302,7 @@ static void show_history_cb(void *user)
         return;
     render.disp.sink = memory_stream;
     if (md_stdout_formatted())
-        render.md = md_new(md_emit_to_disp, &render.disp, md_cols());
+        render.md = md_new(md_emit_to_disp, &render.disp, md_cols(), term_width());
 
     banner_identity(memory_stream, state->provider, session);
     /* Pager progress is byte-based, so include the prompt count when nonzero. */
@@ -1049,7 +1049,9 @@ int agent_run(struct provider **provider_io, const struct hax_opts *options)
     render.footer = footer_new("working...");
     footer_attach(render.footer, &render.disp);
     footer_set_label_override(render.footer, pause_label, NULL);
-    render.md = md_stdout_formatted() ? md_new(md_emit_to_disp, &render.disp, md_cols()) : NULL;
+    render.md = md_stdout_formatted()
+                    ? md_new(md_emit_to_disp, &render.disp, md_cols(), term_width())
+                    : NULL;
     /* Transcript logging is optional; its API is NULL-safe. */
     struct transcript_log *transcript =
         transcript_log_open(session.system_prompt, session.tools, session.n_tools);

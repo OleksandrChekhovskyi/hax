@@ -98,7 +98,7 @@ static char *render_width(const char *input, int wrap_width)
 {
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, wrap_width);
+    struct md_renderer *m = md_new(capture, &out, wrap_width, 0);
     md_feed(m, input, strlen(input));
     md_flush(m);
     md_free(m);
@@ -109,7 +109,7 @@ static char *render_whole(const char *input)
 {
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_set_whole_input(m);
     md_feed(m, input, strlen(input));
     md_flush(m);
@@ -127,7 +127,7 @@ static char *render_split(const char *input, int wrap_width, size_t split)
     struct buf out;
     buf_init(&out);
     size_t len = strlen(input);
-    struct md_renderer *m = md_new(capture, &out, wrap_width);
+    struct md_renderer *m = md_new(capture, &out, wrap_width, 0);
     md_feed(m, input, split);
     md_feed(m, input + split, len - split);
     md_flush(m);
@@ -139,7 +139,7 @@ static char *render_bytewise(const char *input, int wrap_width)
 {
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, wrap_width);
+    struct md_renderer *m = md_new(capture, &out, wrap_width, 0);
     for (size_t i = 0; input[i]; i++)
         md_feed(m, input + i, 1);
     md_flush(m);
@@ -212,7 +212,7 @@ static void test_collapse_blank_lines_split_across_feeds(void)
      * still collapses to one line. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "a\n\n", 3);
     md_feed(m, "\n\nb", 3);
     md_flush(m);
@@ -330,7 +330,7 @@ static void test_split_heading_h4(void)
     /* `#### ` arrives across feeds. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "###", 3);
     md_feed(m, "# title\n", 8);
     md_flush(m);
@@ -438,7 +438,7 @@ static void test_code_fence_lang_split_across_feeds(void)
      * on the second feed. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "```py", 5);
     md_feed(m, "thon\nint x;\n```\n", 16);
     md_flush(m);
@@ -578,7 +578,7 @@ static void test_padded_marker_split_across_feeds(void)
      * continuing into the next feed is dropped rather than rendered as content. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "1.  ", 4); /* delimiter + spaces, run reaches buffer end */
     md_feed(m, "  foo", 5);
     md_flush(m);
@@ -670,6 +670,9 @@ static void test_em_dash_neighbors_are_rendered_glyphs(void)
     got = render_one("`code`" EMD "word");
     EXPECT_STR_EQ(got, CODE "code" CODE_OFF " " EMD " word");
     free(got);
+    got = render_one("word" EMD "` code`");
+    EXPECT_STR_EQ(got, "word " EMD CODE " code" CODE_OFF);
+    free(got);
 }
 
 static void test_em_dash_next_to_literal_marker(void)
@@ -736,7 +739,7 @@ static void test_non_em_dash_glyph_stays_eager(void)
      * for the next feed. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "a\xe2\x80\xa6", 4); /* … */
     EXPECT_MEM_EQ(out.data, out.len, "a\xe2\x80\xa6", 4);
     md_flush(m);
@@ -763,7 +766,7 @@ static void test_split_double_star(void)
     /* `**` arrives as `*` then `*` — must produce a single bold toggle. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "*", 1);
     md_feed(m, "*hi*", 4);
     md_feed(m, "*", 1);
@@ -779,7 +782,7 @@ static void test_split_inline_code(void)
     /* `` ` `` arrives at end of one feed; check it doesn't fence-mistake. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "x ", 2); /* clear at_line_start */
     md_feed(m, "`", 1);
     md_feed(m, "y`", 2);
@@ -795,7 +798,7 @@ static void test_split_fence_at_line_start(void)
     /* Fence open arrives across three feeds, all at line start. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "`", 1);
     md_feed(m, "`", 1);
     md_feed(m, "`\nbody\n```\n", 11);
@@ -811,7 +814,7 @@ static void test_split_heading(void)
     /* `### ` arrives across feeds. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "##", 2);
     md_feed(m, "# title\n", 8);
     md_flush(m);
@@ -862,7 +865,7 @@ static void test_feed_emits_prose_eagerly(void)
     /* Public feeds must emit prose without waiting for another delta or flush. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 100);
+    struct md_renderer *m = md_new(capture, &out, 100, 0);
 
     md_feed(m, "alpha ", 6);
     EXPECT_MEM_EQ(out.data, out.len, "alpha ", 6);
@@ -880,7 +883,7 @@ static void test_feed_emits_definite_block_break_eagerly(void)
     /* A provisional bullet proves the prose boundary while its own line remains held. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 100);
+    struct md_renderer *m = md_new(capture, &out, 100, 0);
 
     md_feed(m, "alpha\n* ", 8);
     EXPECT_MEM_EQ(out.data, out.len, "alpha\n", 6);
@@ -965,9 +968,9 @@ static void test_reset_clears_state(void)
 {
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "**still bold", 12);
-    md_reset(m, 0);
+    md_reset(m, 0, 0);
     buf_reset(&out);
     md_feed(m, "plain", 5);
     md_flush(m);
@@ -986,7 +989,7 @@ static void test_emit_kind_separates_content_and_sgr(void)
     struct kind_capture c = {0};
     buf_init(&c.text);
     buf_init(&c.raw);
-    struct md_renderer *m = md_new(capture_kind, &c, 0);
+    struct md_renderer *m = md_new(capture_kind, &c, 0, 0);
     md_feed(m, "**b** `c`", 9);
     md_flush(m);
     md_free(m);
@@ -1006,7 +1009,7 @@ static void test_emit_kind_marks_wrap_cursor_control_raw(void)
     struct kind_capture c = {0};
     buf_init(&c.text);
     buf_init(&c.raw);
-    struct md_renderer *m = md_new(capture_kind, &c, 10);
+    struct md_renderer *m = md_new(capture_kind, &c, 10, 0);
     md_feed(m, "abc def ghi", 11);
     md_flush(m);
     md_free(m);
@@ -1035,7 +1038,7 @@ static void test_emit_kind_covers_table_paths(void)
         struct kind_capture c = {0};
         buf_init(&c.text);
         buf_init(&c.raw);
-        struct md_renderer *m = md_new(capture_kind, &c, cases[i].wrap_width);
+        struct md_renderer *m = md_new(capture_kind, &c, cases[i].wrap_width, 0);
         md_feed(m, cases[i].input, strlen(cases[i].input));
         md_flush(m);
         md_free(m);
@@ -1059,7 +1062,7 @@ static void test_styled_mode_transition_soft_resets(void)
      * pending wrap to clear. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 5);
+    struct md_renderer *m = md_new(capture, &out, 5, 0);
     md_set_styled(m, 0);
     md_feed(m, "**quiet**", 9);
     md_set_styled(m, 1);
@@ -1084,7 +1087,7 @@ static void test_in_table_tracks_buffering(void)
      * exactly the interval in which no rows are emitted. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 40);
+    struct md_renderer *m = md_new(capture, &out, 40, 0);
     EXPECT(md_in_table(m) == 0);
     md_feed(m, "| A |\n|---|\n", 12);
     EXPECT(md_in_table(m) == 1);
@@ -1098,7 +1101,7 @@ static void test_in_table_tracks_buffering(void)
     md_flush(m);
 
     buf_reset(&out);
-    md_reset(m, 40);
+    md_reset(m, 40, 0);
     md_feed(m, "| A |\n|---|\n", 12);
     EXPECT(md_in_table(m) == 1);
     md_flush(m);
@@ -1172,7 +1175,7 @@ static void test_intraword_underscore_split_across_feeds(void)
      * correctly seen as intraword. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "compile", 7);
     md_feed(m, "_commands", 9);
     md_flush(m);
@@ -1187,7 +1190,7 @@ static void test_underscore_after_space_split_across_feeds(void)
     /* prev_byte = ' ' carried across feeds — `_` at start of next feed should open italic. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "say ", 4);
     md_feed(m, "_yes_", 5);
     md_flush(m);
@@ -1368,7 +1371,7 @@ static void test_fence_long_info_split_across_feeds(void)
      * fence. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "```python title=\"some/very/long/", 32);
     md_feed(m, "path/here.py\"\nx = 1\n```\n", 25);
     md_flush(m);
@@ -1545,7 +1548,7 @@ static void test_hard_break_trailing_spaces_split_across_feeds(void)
      * state (m->trailing_spaces), so it still fires — a buffer-only scan would miss it. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "foo  ", 5); /* content + 2 trailing spaces */
     md_feed(m, "\nbar", 4); /* newline + next line, separate feed */
     md_flush(m);
@@ -1562,7 +1565,7 @@ static void test_hard_break_separates_unstyled_bold_phrases(void)
      * break is the only boundary keeping the phrases off one run-on line. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 80);
+    struct md_renderer *m = md_new(capture, &out, 80, 0);
     md_set_styled(m, 0);
     md_feed(m, "**First phrase**", strlen("**First phrase**"));
     md_feed(m, "  \n", strlen("  \n"));
@@ -1713,7 +1716,7 @@ static void test_soft_break_across_feeds(void)
      * second feed. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "foo\n", 4);
     md_feed(m, "bar", 3);
     md_flush(m);
@@ -1729,7 +1732,7 @@ static void test_soft_break_paragraph_break_across_feeds(void)
      * into a hard paragraph break. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_feed(m, "foo\n", 4);
     md_feed(m, "\nbar", 4);
     md_flush(m);
@@ -2111,7 +2114,7 @@ static char *render_wrap(const char *input, int wrap_width)
 {
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, wrap_width);
+    struct md_renderer *m = md_new(capture, &out, wrap_width, 0);
     md_feed(m, input, strlen(input));
     md_flush(m);
     md_free(m);
@@ -2204,7 +2207,7 @@ static char *render_wrap_phantom(const char *input, int wrap_width, int term_col
 {
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, wrap_width);
+    struct md_renderer *m = md_new(capture, &out, wrap_width, 0);
     md_feed(m, input, strlen(input));
     md_flush(m);
     md_free(m);
@@ -2477,7 +2480,7 @@ static void test_table_buffering_is_feed_split_invariant(void)
     char *whole = render_wrap(in, 40);
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 40);
+    struct md_renderer *m = md_new(capture, &out, 40, 0);
     for (size_t i = 0; i < strlen(in); i++)
         md_feed(m, in + i, 1);
     md_flush(m);
@@ -2558,7 +2561,7 @@ static void test_table_long_streamed_row_no_leak(void)
      * active, with no prose emitted ahead of it. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 40);
+    struct md_renderer *m = md_new(capture, &out, 40, 0);
     md_feed(m, "| H |\n|---|\n", 12);
     char *row = xmalloc(9000);
     row[0] = '|';
@@ -2585,7 +2588,7 @@ static void test_table_oversized_inprogress_row_bails(void)
      * leave collection mode. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 40);
+    struct md_renderer *m = md_new(capture, &out, 40, 0);
     md_feed(m, "| H |\n|---|\n", 12);
     size_t big = 70000; /* > TABLE_MAX_BYTES (64 KiB) */
     char *row = xmalloc(big);
@@ -2617,7 +2620,7 @@ static void test_table_oversized_complete_row_passes_through(void)
 
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 40);
+    struct md_renderer *m = md_new(capture, &out, 40, 0);
     md_feed(m, in, (size_t)p);
     md_flush(m);
     md_free(m);
@@ -2642,7 +2645,7 @@ static void test_table_oversized_header_passes_through(void)
 
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 40);
+    struct md_renderer *m = md_new(capture, &out, 40, 0);
     md_feed(m, in, (size_t)p);
     md_flush(m);
     md_free(m);
@@ -2671,7 +2674,7 @@ static void test_table_eof_over_cap_row_passes_through(void)
 
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 40);
+    struct md_renderer *m = md_new(capture, &out, 40, 0);
     md_feed(m, in, (size_t)p);
     md_flush(m);
     md_free(m);
@@ -2863,6 +2866,129 @@ static void test_link_wrap_keeps_label_undimmed(void)
     free(got);
 }
 
+static void test_link_that_fits_a_row_wraps_whole(void)
+{
+    char *got = render_width("one two three [some label](#x) end", 20);
+    EXPECT_STR_EQ(got, "one two three " DIM "[" OFF "some " CUB(7) ERASE
+                  "\n" DIM "[" OFF "some label" DIM "](" OFF "#x" DIM ")" OFF " end");
+    free(got);
+
+    /* The label's width is its rendered text, without its markup, so these links move whole. */
+    got = render_width("one two three [**some label**](#x)", 20);
+    const char *row = got ? strrchr(got, '\n') : NULL;
+    EXPECT(row && strstr(row, DIM "[") && strstr(row, "some label"));
+    free(got);
+    got = render_width("one two three [`ab \xe4\xb8\xad\xe6\x96\x87\xe4\xb8\xad\xe6\x96\x87`](#x)",
+                       20);
+    row = got ? strrchr(got, '\n') : NULL;
+    EXPECT(row && strstr(row, DIM "[") && strstr(row, "ab "));
+    free(got);
+}
+
+static void test_link_target_that_fits_a_row_starts_one(void)
+{
+    /* The whole link is too long for a row, but its target alone fits on one. */
+    char *got = render_width("one [some label](#abcdefghijklmnopqrstuvw)", 30);
+    EXPECT_STR_EQ(got, "one " DIM "[" OFF "some label" DIM "]\n(" OFF "#abcdefghijklmnopqrstuvw" DIM
+                       ")" OFF);
+    free(got);
+
+    /* A label's first word is placed like any run: this one goes on from where it starts. */
+    got = render_width("see [https://example.com/a/path/wider/than/the/row](#x)", 30);
+    EXPECT_STR_EQ(got, "see " DIM "[" OFF URL("https://example.com/a/path/wider/than/the/row") DIM
+                  "]\n(" OFF "#x" DIM ")" OFF);
+    free(got);
+
+    /* The label's last word stays, though it would fit on the target's row. */
+    got = render_width("one two [some label words](#abcdefghijklmnopqrstu)", 30);
+    EXPECT_STR_EQ(got, "one two " DIM "[" OFF "some label words" DIM "]\n(" OFF
+                       "#abcdefghijklmnopqrstu" DIM ")" OFF);
+    free(got);
+}
+
+/* Render unstyled at wrap_width for a terminal edge_cols wide and return what that terminal
+ * shows. */
+static char *render_on_terminal(const char *input, int wrap_width, int edge_cols)
+{
+    struct buf out;
+    buf_init(&out);
+    struct md_renderer *m = md_new(capture, &out, wrap_width, 0);
+    md_set_styled(m, 0);
+    md_set_edge_cols(m, edge_cols);
+    md_feed(m, input, strlen(input));
+    md_flush(m);
+    md_free(m);
+    char *raw = buf_steal(&out);
+    char *visible = interpret_terminal(raw ? raw : "", edge_cols);
+    free(raw);
+    return visible;
+}
+
+static void test_edge_cols_applies_to_later_output(void)
+{
+    char *got = render_on_terminal("aaaaaaaaaaaaaa bb cc dd", 10, 12);
+    EXPECT_STR_EQ(got, "aaaaaaaaaaaa\naa bb cc\ndd");
+    free(got);
+}
+
+static void test_link_past_width_stays_whole(void)
+{
+    char *got = render_on_terminal("one [a label with several words](#x)", 20, 50);
+    EXPECT(got && !strchr(got, '\n'));
+    free(got);
+}
+
+static void test_word_replayed_past_edge_is_not_erased_again(void)
+{
+    char *got = render_on_terminal("100. https://example.com/abcdef abcdefghijklmnopqrstuvwxyzAB "
+                                   "0123456789012345678901234567 end",
+                                   29, 30);
+    EXPECT_STR_EQ(got, "100. https://example.com/abcde\nf\n     abcdefghijklmnopqrstuvwxy\nzAB\n"
+                       "     0123456789012345678901234\n567 end");
+    free(got);
+}
+
+static void test_runs_too_long_for_any_row_flow_on(void)
+{
+    /* The label's last word stays with it, and the target goes on from where it starts. */
+    char *got = render_width("one two [some label](#a-target-wider-than-any-row-at-all) end", 30);
+    EXPECT_STR_EQ(got, "one two " DIM "[" OFF "some label" DIM "](" OFF
+                       "#a-target-wider-than-any-row-at-all" DIM ")" OFF "\nend");
+    free(got);
+
+    got = render_width("see https://example.com/a/path/wider/than/the/row end", 30);
+    EXPECT_STR_EQ(got, "see " URL("https://example.com/a/path/wider/than/the/row") "\nend");
+    free(got);
+
+    /* A code span's first word is its run, and it waits to arrive whole. */
+    const char *code = "see `src/some/deeply/nested/module/file.c` end";
+    const char *want = "see " CODE "src/some/deeply/nested/module/file.c" CODE_OFF "\nend";
+    got = render_width(code, 30);
+    EXPECT_STR_EQ(got, want);
+    free(got);
+    got = render_bytewise(code, 30);
+    EXPECT_STR_EQ(got, want);
+    free(got);
+}
+
+static void test_long_code_word_renders_alike_across_feeds(void)
+{
+    /* A code word longer than the lookahead opens its span without waiting for its end. */
+    struct buf in;
+    buf_init(&in);
+    buf_append_str(&in, "see `");
+    for (int k = 0; k < 9000; k++)
+        buf_append_str(&in, "x");
+    buf_append_str(&in, "` end");
+    char *whole = render_width(in.data, 30);
+    char *split = render_split(in.data, 30, in.len - 5);
+    EXPECT(whole && strstr(whole, CODE "xxxx") && strstr(whole, CODE_OFF "\nend"));
+    EXPECT_STR_EQ(split, whole);
+    free(whole);
+    free(split);
+    buf_free(&in);
+}
+
 static void test_link_after_em_dash_wraps_dimmed(void)
 {
     /* The dash's owed space is the break, so the dim opener must follow it onto the next row. */
@@ -2951,9 +3077,9 @@ static void test_link_wrap_break_reopens_link(void)
 {
     /* The retro-wrap must close the eagerly opened underline and hyperlink before the fresh row and
      * replay the openers with the word. */
-    char *got = render_width("word https://example.com", 12);
-    EXPECT_STR_EQ(got, "word " LNK ANSI_HYPERLINK_OPEN "https://example.com" ANSI_STRING_TERMINATOR
-                       "https:/" CUB(8) ERASE
+    char *got = render_width("some words https://example.com", 20);
+    EXPECT_STR_EQ(got, "some words " LNK ANSI_HYPERLINK_OPEN
+                       "https://example.com" ANSI_STRING_TERMINATOR "https://e" CUB(10) ERASE
                   "\n" LNK_OFF ANSI_HYPERLINK_END URL("https://example.com"));
     free(got);
 }
@@ -2970,7 +3096,7 @@ static void test_link_unstyled_mode_no_escapes(void)
 {
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 0);
+    struct md_renderer *m = md_new(capture, &out, 0, 0);
     md_set_styled(m, 0);
     const char *in = "see https://example.com. [a](https://x.com) <https://y.org>";
     md_feed(m, in, strlen(in));
@@ -3003,7 +3129,7 @@ static void test_wrap_no_autowrap_when_sgr_after_edge_space(void)
      * edge-space is dropped and the next visible byte starts the new row. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 7);
+    struct md_renderer *m = md_new(capture, &out, 7, 0);
     md_feed(m, "foo bar **baz**", 15);
     md_flush(m);
     md_free(m);
@@ -3027,7 +3153,7 @@ static void test_wrap_sgr_during_pending_wrap_at_eof(void)
      * run. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 7);
+    struct md_renderer *m = md_new(capture, &out, 7, 0);
     md_feed(m, "`foo bar `", 10);
     md_flush(m);
     md_free(m);
@@ -3043,7 +3169,7 @@ static void test_wrap_replay_restores_sgr_state_at_break(void)
      * its closer was already sent. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 8);
+    struct md_renderer *m = md_new(capture, &out, 8, 0);
     md_feed(m, "**foo bar**baz", 14);
     md_flush(m);
     md_free(m);
@@ -3057,7 +3183,7 @@ static void test_wrap_eof_preserves_trailing_space_when_within_budget(void)
     /* A trailing space within the budget is kept at EOF, as inside a code span. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 80);
+    struct md_renderer *m = md_new(capture, &out, 80, 0);
     md_feed(m, "`x `", 4);
     md_flush(m);
     md_free(m);
@@ -3072,7 +3198,7 @@ static void test_wrap_hard_newline_drops_trailing_edge_space(void)
      * a blank row. */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 7);
+    struct md_renderer *m = md_new(capture, &out, 7, 0);
     md_feed(m, "foo bar \n\nnext", 14);
     md_flush(m);
     md_free(m);
@@ -3095,7 +3221,7 @@ static void test_wrap_no_escapes_when_break_at_budget_edge(void)
      * wrapping there needs no cursor-back: the stream is just "foo bar\nbaz". */
     struct buf out;
     buf_init(&out);
-    struct md_renderer *m = md_new(capture, &out, 7);
+    struct md_renderer *m = md_new(capture, &out, 7, 0);
     md_feed(m, "foo bar baz", 11);
     md_flush(m);
     md_free(m);
@@ -3414,6 +3540,13 @@ int main(void)
     test_link_inline_keeps_enclosing_italic();
     test_link_label_code_keeps_heading_style();
     test_link_wrap_keeps_label_undimmed();
+    test_link_that_fits_a_row_wraps_whole();
+    test_runs_too_long_for_any_row_flow_on();
+    test_long_code_word_renders_alike_across_feeds();
+    test_link_target_that_fits_a_row_starts_one();
+    test_edge_cols_applies_to_later_output();
+    test_link_past_width_stays_whole();
+    test_word_replayed_past_edge_is_not_erased_again();
     test_link_after_em_dash_wraps_dimmed();
     test_link_autolink_drops_brackets();
     test_link_non_ascii_url_has_no_hyperlink();

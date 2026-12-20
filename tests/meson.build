@@ -210,6 +210,7 @@ e2e_scenarios = [
     'repl_complete',
     'repl_effort',
     'repl_interrupt',
+    'repl_markdown',
     'repl_metadata',
     'repl_notify',
     'repl_resize',

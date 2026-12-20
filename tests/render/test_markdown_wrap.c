@@ -38,7 +38,7 @@ static void setup(struct md_wrap *w, struct md_wrap_context *ctx, struct capture
 {
     memset(w, 0, sizeof(*w));
     memset(c, 0, sizeof(*c));
-    md_wrap_reset(w, width);
+    md_wrap_reset(w, width, 0);
     *ctx = (struct md_wrap_context){
         .emit = capture_emit,
         .user = c,
@@ -123,12 +123,12 @@ static void test_tab_policies(void)
     EXPECT_STR_EQ(buf_string(&c.wire), "ab c" CUB(2) ERASE "\ncd");
 
     capture_reset(&c);
-    md_wrap_reset(&w, 4);
+    md_wrap_reset(&w, 4, 0);
     md_wrap_emit_text(&w, &ctx, "ab\tcd", 5, 1);
     EXPECT_STR_EQ(buf_string(&c.wire), "ab    cd");
 
     capture_reset(&c);
-    md_wrap_reset(&w, 0);
+    md_wrap_reset(&w, 0, 0);
     emit_text(&w, &ctx, "ab\tcd");
     EXPECT_STR_EQ(buf_string(&c.wire), "ab    cd");
 
@@ -148,7 +148,7 @@ static void test_partial_utf8_drains_before_boundaries(void)
     EXPECT_STR_EQ(buf_string(&c.wire), "A\xC3\nX");
 
     capture_reset(&c);
-    md_wrap_reset(&w, 80);
+    md_wrap_reset(&w, 80, 0);
     md_wrap_emit_text(&w, &ctx, "A\xC3", 2, 0);
     emit_raw(&w, &ctx, BLD);
     EXPECT_STR_EQ(buf_string(&c.wire), "A\xC3" BLD);
@@ -259,7 +259,7 @@ static void test_quote_marker_sets_hanging_indent(void)
 
     /* A first word that fills the row defers its wrap before any break-space sets the indent. */
     capture_reset(&c);
-    md_wrap_reset(&w, 12);
+    md_wrap_reset(&w, 12, 0);
     emit_text(&w, &ctx, "> abcdefghij beta");
     md_wrap_flush(&w, &ctx);
 
@@ -267,7 +267,7 @@ static void test_quote_marker_sets_hanging_indent(void)
 
     /* A prefix wider than the cap keeps room for text on continuation rows. */
     capture_reset(&c);
-    md_wrap_reset(&w, 12);
+    md_wrap_reset(&w, 12, 0);
     emit_text(&w, &ctx, ">          ab cd");
     md_wrap_flush(&w, &ctx);
 
@@ -342,6 +342,152 @@ static void test_replay_ends_dim(void)
     teardown(&w, &c);
 }
 
+static void test_run_past_edge_continues_on_terminal_row(void)
+{
+    struct md_wrap w;
+    struct md_wrap_context ctx;
+    struct capture c;
+    setup(&w, &ctx, &c, 10);
+
+    /* Output that never autowraps leaves the cursor past the row, so the next space wraps. */
+    emit_text(&w, &ctx, "aaaaaaaaaaaaaa bb cc dd");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "aaaaaaaaaaaaaa\nbb cc dd");
+
+    /* The terminal autowraps the run's last two cells, and that row fills like any other. */
+    capture_reset(&c);
+    md_wrap_reset(&w, 10, 12);
+    emit_text(&w, &ctx, "aaaaaaaaaaaaaa bb cc dd");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "aaaaaaaaaaaaaa bb cc d" CUB(2) ERASE "\ndd");
+
+    /* A wide character that would straddle the edge moves to the next row whole. */
+    capture_reset(&c);
+    md_wrap_reset(&w, 10, 12);
+    emit_text(&w, &ctx, "aaaaaaaaaaa\xe4\xb8\xad bb cc dd");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "aaaaaaaaaaa\xe4\xb8\xad bb cc d" CUB(2) ERASE "\ndd");
+
+    /* A resize reflows the autowrapped row, so the row ends at its next space without an erase. */
+    capture_reset(&c);
+    md_wrap_reset(&w, 10, 12);
+    emit_text(&w, &ctx, "aaaaaaaaaaaaaa bb");
+    md_wrap_set_edge_cols(&w, 20);
+    emit_text(&w, &ctx, "cccccc dd");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "aaaaaaaaaaaaaa bbcccccc\ndd");
+
+    teardown(&w, &c);
+}
+
+static void test_start_run(void)
+{
+    struct md_wrap w;
+    struct md_wrap_context ctx;
+    struct capture c;
+    setup(&w, &ctx, &c, 20);
+
+    /* A run that fits on a continuation row wraps as a word. */
+    md_wrap_reset(&w, 20, 21);
+    emit_text(&w, &ctx, "* one two ");
+    md_wrap_start_run(&w, &ctx, 16);
+    emit_text(&w, &ctx, "xxxxxxxxxxxxxxxx");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "* one two xxxxxxxxxx" CUB(11) ERASE "\n  xxxxxxxxxxxxxxxx");
+
+    /* A run that fits on a continuation row only without its abutting word starts that row. */
+    capture_reset(&c);
+    md_wrap_reset(&w, 20, 21);
+    emit_text(&w, &ctx, "* one two");
+    md_wrap_start_run(&w, &ctx, 18);
+    emit_text(&w, &ctx, "xxxxxxxxxxxxxxxxxx");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "* one two\n  xxxxxxxxxxxxxxxxxx");
+
+    /* So does one that fits there with its abutting word, but has no break-space to wrap at. */
+    capture_reset(&c);
+    md_wrap_reset(&w, 20, 21);
+    emit_text(&w, &ctx, "abcdefgh");
+    md_wrap_start_run(&w, &ctx, 15);
+    emit_text(&w, &ctx, "xxxxxxxxxxxxxxx");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "abcdefgh\nxxxxxxxxxxxxxxx");
+
+    /* A run too long for any row goes on from where it is. */
+    capture_reset(&c);
+    md_wrap_reset(&w, 20, 21);
+    emit_text(&w, &ctx, "* one two");
+    md_wrap_start_run(&w, &ctx, 20);
+    emit_text(&w, &ctx, "xxxxxxxxxxxxxxxxxxxx");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "* one twoxxxxxxxxxxxxxxxxxxxx");
+
+    /* Too little room before the edge for more than a stub starts a continuation row. */
+    capture_reset(&c);
+    md_wrap_reset(&w, 20, 21);
+    emit_text(&w, &ctx, "* one two three");
+    md_wrap_start_run(&w, &ctx, 30);
+    emit_text(&w, &ctx, "xxx");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "* one two three\n  xxx");
+
+    /* On a terminal wider than the width, a run too wide for the width stays whole past it: on
+     * this row where it fits... */
+    capture_reset(&c);
+    md_wrap_reset(&w, 20, 40);
+    emit_text(&w, &ctx, "* one two ");
+    md_wrap_start_run(&w, &ctx, 25);
+    emit_text(&w, &ctx, "xxxxxxxxxxxxxxxxxxxxxxxxx");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "* one two xxxxxxxxxxxxxxxxxxxxxxxxx");
+
+    /* ...else on a continuation row. */
+    capture_reset(&c);
+    md_wrap_reset(&w, 20, 40);
+    emit_text(&w, &ctx, "* one two three ");
+    md_wrap_start_run(&w, &ctx, 30);
+    emit_text(&w, &ctx, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire),
+                  "* one two three xxxx" CUB(5) ERASE "\n  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+
+    teardown(&w, &c);
+}
+
+static void test_run_fits(void)
+{
+    struct md_wrap w;
+    struct md_wrap_context ctx;
+    struct capture c;
+    setup(&w, &ctx, &c, 20);
+    md_wrap_reset(&w, 20, 21);
+
+    emit_text(&w, &ctx, "* one two ");
+    EXPECT(md_wrap_run_fits(&w, &ctx, 18));
+    EXPECT(!md_wrap_run_fits(&w, &ctx, 30));
+
+    teardown(&w, &c);
+}
+
+static void test_hold_breaks_keeps_run_whole(void)
+{
+    struct md_wrap w;
+    struct md_wrap_context ctx;
+    struct capture c;
+    setup(&w, &ctx, &c, 20);
+
+    /* Held spaces are glyphs, so the wrap takes the whole run back to the space before it. */
+    emit_text(&w, &ctx, "one two three ");
+    md_wrap_hold_breaks(&w, 1);
+    emit_text(&w, &ctx, "[a b c]");
+    md_wrap_hold_breaks(&w, 0);
+    emit_text(&w, &ctx, " d");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "one two three [a b c" CUB(7) ERASE "\n[a b c] d");
+
+    teardown(&w, &c);
+}
+
 int main(void)
 {
     locale_init_utf8();
@@ -356,6 +502,10 @@ int main(void)
     test_raw_does_not_commit_pending();
     test_list_marker_sets_hanging_indent();
     test_quote_marker_sets_hanging_indent();
+    test_run_past_edge_continues_on_terminal_row();
+    test_start_run();
+    test_run_fits();
+    test_hold_breaks_keeps_run_whole();
     test_replay_restores_style_snapshot();
     test_replay_restores_heading_after_closer();
     test_replay_ends_dim();

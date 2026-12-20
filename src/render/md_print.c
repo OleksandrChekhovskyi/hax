@@ -57,7 +57,7 @@ static void append_rendered(const char *bytes, size_t len, int is_raw, void *use
     buf_append(user, bytes, len);
 }
 
-void md_print(FILE *out, const char *text, size_t len, int width)
+void md_print(FILE *out, const char *text, size_t len, int width, int edge_cols)
 {
     /* The wrapper would count escapes as visible cells and so erase the wrong ones on a wrap. */
     struct ctrl_strip strip;
@@ -72,7 +72,7 @@ void md_print(FILE *out, const char *text, size_t len, int width)
 
     struct buf rendered;
     buf_init(&rendered);
-    struct md_renderer *md = md_new(append_rendered, &rendered, width);
+    struct md_renderer *md = md_new(append_rendered, &rendered, width, edge_cols);
     md_set_whole_input(md);
     md_feed(md, document, document_len);
     md_flush(md);

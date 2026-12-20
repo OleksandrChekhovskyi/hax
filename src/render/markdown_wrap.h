@@ -7,15 +7,23 @@
 #include "buf.h"
 #include "text/utf8.h"
 
+/* Whether the terminal's own autowrap has a hand in the current row. */
+enum md_wrap_row_flow {
+    MD_WRAP_ROW_OWN,         /* only this wrapper's breaks */
+    MD_WRAP_ROW_AUTOWRAPPED, /* a run passed the edge and the terminal wrapped it */
+    MD_WRAP_ROW_UNKNOWN,     /* the terminal wrapped it out of step: the column is unknown */
+};
+
 /* Private eager terminal wrapper for Markdown output. Visible bytes are emitted immediately while
  * the current row is shadowed for retroactive word wrapping. The parser supplies semantic style
  * state and selects wrapped or verbatim output. */
 struct md_wrap {
     int width;
+    int edge_cols; /* physical columns where the terminal autowraps; <= 0 when it never does */
     struct utf8_cell_stream cell_stream;
     struct buf row_buf;
     struct buf row_meta;
-    int col; /* visible cells; raw escapes are zero-width */
+    int col; /* visible cells on the terminal row; raw escapes are zero-width */
 
     /* Most recent break-space: its row_buf offset and post-space cell column. */
     int last_break_byte;
@@ -28,6 +36,9 @@ struct md_wrap {
     /* Leading spaces are not break candidates until content has arrived; leading quote markers
      * are not content, so the indent covers a nested prefix such as `> > `. */
     int row_has_content;
+    enum md_wrap_row_flow row_flow;
+
+    int hold_breaks;
 
     /* An edge-space cannot be emitted safely with delayed terminal autowrap. Defer its newline
      * until visible content commits it; a hard newline absorbs it. */
@@ -56,9 +67,11 @@ struct md_wrap_context {
 };
 
 /* Reset for a new stream while retaining allocated buffers. */
-void md_wrap_reset(struct md_wrap *w, int width);
+void md_wrap_reset(struct md_wrap *w, int width, int edge_cols);
 void md_wrap_free(struct md_wrap *w);
 int md_wrap_width(const struct md_wrap *w);
+int md_wrap_edge_cols(const struct md_wrap *w);
+void md_wrap_set_edge_cols(struct md_wrap *w, int edge_cols);
 
 /* Discard the row shadow after a caller emits complete lines directly. */
 void md_wrap_row_reset(struct md_wrap *w);
@@ -70,6 +83,20 @@ void md_wrap_emit_text(struct md_wrap *w, const struct md_wrap_context *ctx, con
 /* Emit a counted zero-width raw run, retaining it only when replay may need it. */
 void md_wrap_emit_raw(struct md_wrap *w, const struct md_wrap_context *ctx, const char *s, size_t n,
                       int verbatim);
+
+/* Prepare for an unbreakable run of run_cells about to be emitted. A run wider than the width stays
+ * whole up to the edge where it can, starting a row of its own if need be; one too long for any row
+ * continues from where it starts, leaving the words before it in place. */
+void md_wrap_start_run(struct md_wrap *w, const struct md_wrap_context *ctx, int run_cells);
+
+/* Keep the row's content so far in place: no later wrap moves any of it. */
+void md_wrap_keep_row(struct md_wrap *w);
+
+/* Whether md_wrap_start_run() would keep a run of run_cells whole. */
+int md_wrap_run_fits(struct md_wrap *w, const struct md_wrap_context *ctx, int run_cells);
+
+/* While held, spaces are not break opportunities. */
+void md_wrap_hold_breaks(struct md_wrap *w, int hold);
 
 /* Resolve an edge wrap before direct block output; a hard newline resolves it itself. */
 void md_wrap_commit_pending(struct md_wrap *w, const struct md_wrap_context *ctx);

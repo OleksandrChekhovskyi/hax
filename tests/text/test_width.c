@@ -22,6 +22,12 @@ static void test_display_cells(void)
     EXPECT(display_cells("e\xCC\x81") == 1);
 }
 
+static void test_display_cells_len_stops_at_length(void)
+{
+    EXPECT(display_cells_len("a\xE4\xB8\xAD|tail", 4) == 3);
+    EXPECT(display_cells_len("abc", 0) == 0);
+}
+
 /* ---------- truncate_for_display ---------- */
 
 static void test_truncate_under_cap(void)
@@ -605,6 +611,7 @@ int main(void)
     locale_init_utf8();
 
     test_display_cells();
+    test_display_cells_len_stops_at_length();
 
     test_truncate_under_cap();
     test_truncate_exact_cap();

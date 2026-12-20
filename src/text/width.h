@@ -10,6 +10,9 @@
 /* Return the visual cell width of a NUL-terminated UTF-8 string. NULL has width zero. */
 size_t display_cells(const char *str);
 
+/* Return the visual cell width of the first length bytes of a UTF-8 string. */
+size_t display_cells_len(const char *str, size_t length);
+
 /* Return a newly allocated string fitting within max_cells. Truncated strings end in "..." when at
  * least four cells are available. NULL is treated as an empty string. */
 char *truncate_for_display(const char *str, size_t max_cells);

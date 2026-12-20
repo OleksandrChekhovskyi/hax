@@ -45,7 +45,7 @@ static void emit_markdown(const char *bytes, size_t len, int is_raw, void *user)
 
 static void fixture_enable_markdown(struct fixture *fixture)
 {
-    fixture->render.md = md_new(emit_markdown, &fixture->render.disp, 40);
+    fixture->render.md = md_new(emit_markdown, &fixture->render.disp, 40, 0);
 }
 
 static void fixture_destroy(struct fixture *fixture)

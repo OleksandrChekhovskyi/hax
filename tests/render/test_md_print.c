@@ -16,7 +16,7 @@ static char *print_to_string(const char *text, size_t len, int width)
         perror("open_memstream");
         exit(1);
     }
-    md_print(stream, text, len, width);
+    md_print(stream, text, len, width, 0);
     fclose(stream);
     return out;
 }

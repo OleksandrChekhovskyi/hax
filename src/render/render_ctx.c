@@ -9,6 +9,13 @@
 #include "render/markdown.h"
 #include "system/clock.h"
 #include "terminal/ansi.h"
+#include "terminal/width.h"
+
+/* A resize during the reply moves where the terminal autowraps. */
+static void refresh_markdown_edge(struct render_ctx *render)
+{
+    md_set_edge_cols(render->md, term_width());
+}
 
 static void close_mode(struct render_ctx *render)
 {
@@ -18,14 +25,18 @@ static void close_mode(struct render_ctx *render)
     case RENDER_WAITING:
         break;
     case RENDER_REASONING:
-        if (render->md)
+        if (render->md) {
+            refresh_markdown_edge(render);
             md_flush(render->md);
+        }
         disp_write_ansi(&render->disp, ANSI_RESET);
         disp_putc(&render->disp, '\n');
         break;
     case RENDER_TEXT:
-        if (render->md)
+        if (render->md) {
+            refresh_markdown_edge(render);
             md_flush(render->md);
+        }
         break;
     case RENDER_TOOL_CLUSTER:
         if (render->cluster.line_open)
@@ -97,7 +108,7 @@ void render_stream_begin(struct render_ctx *render)
 
     render_stream_boundary(render);
     if (render->md)
-        md_reset(render->md, md_cols());
+        md_reset(render->md, md_cols(), term_width());
     /* A new request makes any earlier label stale. */
     request_working(render);
     footer_show(render->footer);
@@ -126,7 +137,7 @@ void render_stream_retry(struct render_ctx *render, int failed_attempt, int max_
     render->stream.answer_started = 0;
     render->stream.output_rendered = 0;
     if (render->md)
-        md_reset(render->md, md_cols());
+        md_reset(render->md, md_cols(), term_width());
 
     render->retry.deadline_ms = monotonic_ms() + delay_ms;
     render->retry.next_attempt = failed_attempt + 1;
@@ -172,10 +183,12 @@ static int in_table(const struct render_ctx *render)
 void render_write_text(struct render_ctx *render, const char *bytes, size_t len)
 {
     render->stream.output_rendered = 1;
-    if (render->md)
+    if (render->md) {
+        refresh_markdown_edge(render);
         md_feed(render->md, bytes, len);
-    else
+    } else {
         write_expanding_tabs(&render->disp, bytes, len);
+    }
     disp_flush(&render->disp);
 
     /* A table shows only once complete; the label explains the wait, and its settle time keeps a

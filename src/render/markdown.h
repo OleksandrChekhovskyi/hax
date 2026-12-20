@@ -23,11 +23,12 @@ struct md_renderer;
 int md_cols(void);
 
 /* Create a renderer for the given display width. <= 0 disables wrapping and table reflow.
- * Fenced code remains verbatim. */
-struct md_renderer *md_new(md_emit_fn emit, void *user, int wrap_width);
+ * Fenced code remains verbatim. edge_cols is the width at which the output's terminal autowraps,
+ * or <= 0 for output that never does. */
+struct md_renderer *md_new(md_emit_fn emit, void *user, int wrap_width, int edge_cols);
 
-/* Reset for a new turn, discarding pending state, restoring defaults, and applying the width. */
-void md_reset(struct md_renderer *m, int wrap_width);
+/* Reset for a new turn, discarding pending state, restoring defaults, and applying the widths. */
+void md_reset(struct md_renderer *m, int wrap_width, int edge_cols);
 
 /* Release the renderer without flushing pending output. Accepts NULL. */
 void md_free(struct md_renderer *m);
@@ -42,6 +43,9 @@ void md_flush(struct md_renderer *m);
  * deferred input under the old setting, then resets parser and wrap state; the caller owns any
  * ANSI_RESET at the seam. Styling is enabled by default. */
 void md_set_styled(struct md_renderer *m, int on);
+
+/* Apply edge_cols, as for md_new(), from the next output on, as after a resize. */
+void md_set_edge_cols(struct md_renderer *m, int edge_cols);
 
 /* Declare that the next md_feed holds all remaining input, so emphasis opens only where a closer
  * follows rather than eagerly. Survives md_reset. */

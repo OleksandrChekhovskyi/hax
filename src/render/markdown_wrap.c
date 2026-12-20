@@ -13,6 +13,9 @@
  * wrap_width). */
 #define WRAP_MIN_CONTENT 8
 
+/* Fewest cells before the edge that a run too long for any row starts in; fewer show a stub. */
+#define RUN_MIN_START_CELLS 10
+
 void md_wrap_row_reset(struct md_wrap *w)
 {
     buf_reset(&w->row_buf);
@@ -23,13 +26,16 @@ void md_wrap_row_reset(struct md_wrap *w)
     w->indent_cells = 0;
     w->indent_locked = 0;
     w->row_has_content = 0;
+    w->row_flow = MD_WRAP_ROW_OWN;
 }
 
-void md_wrap_reset(struct md_wrap *w, int width)
+void md_wrap_reset(struct md_wrap *w, int width, int edge_cols)
 {
     w->width = width;
+    w->edge_cols = edge_cols;
     utf8_cell_stream_reset(&w->cell_stream);
     md_wrap_row_reset(w);
+    w->hold_breaks = 0;
     w->pending_wrap = 0;
     w->snap_in_bold = 0;
     w->snap_in_italic = 0;
@@ -67,6 +73,7 @@ void md_wrap_commit_pending(struct md_wrap *w, const struct md_wrap_context *ctx
     w->last_break_byte = -1;
     w->last_break_col = 0;
     w->row_has_content = 0;
+    w->row_flow = MD_WRAP_ROW_OWN;
     w->snap_in_bold = 0;
     w->snap_in_italic = 0;
     w->snap_in_inline_code = 0;
@@ -163,6 +170,14 @@ static int compute_indent_cells(const struct md_wrap *w, const struct md_wrap_co
     return (int)lead_spaces;
 }
 
+static void lock_indent(struct md_wrap *w, const struct md_wrap_context *ctx)
+{
+    if (!w->indent_locked) {
+        w->indent_cells = compute_indent_cells(w, ctx);
+        w->indent_locked = 1;
+    }
+}
+
 /* The configured width normally avoids the terminal's autowrap edge. If the indent already consumes
  * it, autowrap is unavoidable; allow enough content to prevent continuation rows from advancing one
  * column at a time. */
@@ -233,10 +248,7 @@ static void restore_snapshot_styles(const struct md_wrap *w, const struct md_wra
  * buffer without the break-space. */
 static void wrap_break(struct md_wrap *w, const struct md_wrap_context *ctx)
 {
-    if (!w->indent_locked) {
-        w->indent_cells = compute_indent_cells(w, ctx);
-        w->indent_locked = 1;
-    }
+    lock_indent(w, ctx);
     /* col is before the new codepoint; last_break_col is after the space. */
     int erase_cells = (w->col - w->last_break_col) + 1;
     if (erase_cells > 0) {
@@ -262,6 +274,8 @@ static void wrap_break(struct md_wrap *w, const struct md_wrap_context *ctx)
     w->col = w->indent_cells + (w->col - w->last_break_col);
     w->last_break_byte = -1;
     w->last_break_col = 0;
+    /* A replay past the edge wraps where the column is not tracked. */
+    w->row_flow = w->edge_cols > 0 && w->col > w->edge_cols ? MD_WRAP_ROW_UNKNOWN : MD_WRAP_ROW_OWN;
 }
 
 /* A hard newline absorbs a pending edge wrap instead of doubling the break. */
@@ -270,6 +284,22 @@ static void wrap_hard_newline(struct md_wrap *w, const struct md_wrap_context *c
     w->pending_wrap = 0;
     ctx->emit("\n", 1, 0, ctx->user);
     md_wrap_row_reset(w);
+}
+
+/* Track the terminal's autowrap: past the edge, output continues on the next row, where a wide
+ * character that would straddle the edge moves whole. The erase cannot reach a break-space left on
+ * an earlier row. */
+static void advance_col(struct md_wrap *w, int cells)
+{
+    if (w->edge_cols > 0 && w->col + cells > w->edge_cols) {
+        w->col = cells;
+        w->last_break_byte = -1;
+        w->last_break_col = 0;
+        if (w->row_flow == MD_WRAP_ROW_OWN)
+            w->row_flow = MD_WRAP_ROW_AUTOWRAPPED;
+    } else {
+        w->col += cells;
+    }
 }
 
 /* An overflowing edge-space is dropped and defers its newline. Mid-word overflow erases and replays
@@ -291,31 +321,28 @@ static void wrap_consume_codepoint(struct md_wrap *w, const struct md_wrap_conte
         return;
     }
     int budget = current_row_budget(w);
-    int is_space = (n == 1 && out[0] == ' ');
-    /* Leading spaces cannot become edge-wrap candidates. */
-    if (is_space && w->row_has_content && w->col + cells > budget) {
+    int is_break_space = n == 1 && out[0] == ' ' && !w->hold_breaks;
+    /* Leading spaces cannot become edge-wrap candidates. A row whose column is unknown ends at its
+     * next break-space. */
+    if (is_break_space && w->row_has_content &&
+        (w->col + cells > budget || w->row_flow == MD_WRAP_ROW_UNKNOWN)) {
         /* The row may hold no break-space yet, so detect the indent the deferred wrap uses. */
-        if (!w->indent_locked) {
-            w->indent_cells = compute_indent_cells(w, ctx);
-            w->indent_locked = 1;
-        }
+        lock_indent(w, ctx);
         w->pending_wrap = 1;
         return;
     }
     /* Mid-word overflow: wrap at the last break-space. */
-    if (!is_space && w->col + cells > budget && w->last_break_byte >= 0)
+    if (!is_break_space && w->col + cells > budget && w->last_break_byte >= 0)
         wrap_break(w, ctx);
     wrap_append(w, ctx, out, n, 0);
-    w->col += cells;
-    if (is_space) {
+    advance_col(w, cells);
+    if (is_break_space) {
         /* A break before any content would create an empty row without progress. */
         if (w->row_has_content) {
             size_t new_break = w->row_buf.len - 1;
-            if (w->last_break_byte < 0 && !w->indent_locked) {
-                /* Detect indent before trimming the original line prefix. */
-                w->indent_cells = compute_indent_cells(w, ctx);
-                w->indent_locked = 1;
-            }
+            /* Detect indent before trimming the original line prefix. */
+            if (w->last_break_byte < 0)
+                lock_indent(w, ctx);
             /* Retain only the break-space and later bytes needed for replay. */
             size_t shift = new_break;
             if (shift > 0) {
@@ -352,6 +379,22 @@ static void wrap_drain_cell_stream(struct md_wrap *w, const struct md_wrap_conte
 int md_wrap_width(const struct md_wrap *w)
 {
     return w->width;
+}
+
+int md_wrap_edge_cols(const struct md_wrap *w)
+{
+    return w->edge_cols;
+}
+
+void md_wrap_set_edge_cols(struct md_wrap *w, int edge_cols)
+{
+    /* A resize reflows rows the terminal wrapped, moving the cursor out of the erase's reach. */
+    if (edge_cols != w->edge_cols && w->row_flow == MD_WRAP_ROW_AUTOWRAPPED) {
+        w->row_flow = MD_WRAP_ROW_UNKNOWN;
+        w->last_break_byte = -1;
+        w->last_break_col = 0;
+    }
+    w->edge_cols = edge_cols;
 }
 
 static void emit_text_chunk(struct md_wrap *w, const struct md_wrap_context *ctx, const char *s,
@@ -408,6 +451,87 @@ void md_wrap_emit_raw(struct md_wrap *w, const struct md_wrap_context *ctx, cons
     }
     wrap_drain_cell_stream(w, ctx);
     wrap_append(w, ctx, s, n, 1);
+}
+
+/* Where an unbreakable run goes; see md_wrap_start_run(). */
+enum run_place {
+    RUN_IN_PLACE,   /* left to ordinary wrapping */
+    RUN_PAST_WIDTH, /* whole on this row, past the width */
+    RUN_OWN_ROW,    /* whole only on a continuation row of its own */
+    RUN_SPLIT_HERE, /* too long for any row, so it goes on from here */
+    RUN_SPLIT_NEXT, /* too long for any row, with room here for only a stub */
+};
+
+static enum run_place place_run(struct md_wrap *w, const struct md_wrap_context *ctx, int run_cells)
+{
+    wrap_drain_cell_stream(w, ctx);
+    /* An owed wrap starts the run on a fresh row, and an empty row holds nothing to keep. */
+    int fresh = w->pending_wrap || !w->row_has_content;
+    if (!fresh)
+        lock_indent(w, ctx);
+    int budget = current_row_budget(w);
+    /* The width keeps prose readable, which a run too wide for it gains nothing from. */
+    int edge = w->edge_cols > 0 ? w->edge_cols : budget;
+    if (fresh) {
+        int start = w->pending_wrap ? w->indent_cells : w->col;
+        return start + run_cells <= edge ? RUN_IN_PLACE : RUN_SPLIT_HERE;
+    }
+    if (w->col + run_cells <= budget)
+        return RUN_IN_PLACE;
+    /* Wrapping as a word moves the text abutting the run with it, from the last break-space;
+     * without one, the run starts a row of its own instead. */
+    int can_wrap = w->last_break_byte >= 0;
+    enum run_place as_word = can_wrap ? RUN_IN_PLACE : RUN_OWN_ROW;
+    int word_cells = run_cells + (can_wrap ? w->col - w->last_break_col : 0);
+    if (word_cells <= budget - w->indent_cells)
+        return as_word;
+    if (w->col + run_cells <= edge)
+        return RUN_PAST_WIDTH;
+    if (word_cells <= edge - w->indent_cells)
+        return as_word;
+    if (run_cells <= edge - w->indent_cells)
+        return RUN_OWN_ROW;
+    return edge - w->col < RUN_MIN_START_CELLS ? RUN_SPLIT_NEXT : RUN_SPLIT_HERE;
+}
+
+void md_wrap_start_run(struct md_wrap *w, const struct md_wrap_context *ctx, int run_cells)
+{
+    if (w->width <= 0)
+        return;
+    switch (place_run(w, ctx, run_cells)) {
+    case RUN_IN_PLACE:
+        break;
+    case RUN_PAST_WIDTH:
+    case RUN_SPLIT_HERE:
+        /* Without a break-space, nothing before the run moves with it. */
+        w->last_break_byte = -1;
+        w->last_break_col = 0;
+        break;
+    case RUN_OWN_ROW:
+    case RUN_SPLIT_NEXT:
+        w->pending_wrap = 1;
+        md_wrap_commit_pending(w, ctx);
+        break;
+    }
+}
+
+void md_wrap_keep_row(struct md_wrap *w)
+{
+    w->last_break_byte = -1;
+    w->last_break_col = 0;
+}
+
+int md_wrap_run_fits(struct md_wrap *w, const struct md_wrap_context *ctx, int run_cells)
+{
+    if (w->width <= 0)
+        return 1;
+    enum run_place place = place_run(w, ctx, run_cells);
+    return place != RUN_SPLIT_HERE && place != RUN_SPLIT_NEXT;
+}
+
+void md_wrap_hold_breaks(struct md_wrap *w, int hold)
+{
+    w->hold_breaks = hold;
 }
 
 void md_wrap_flush(struct md_wrap *w, const struct md_wrap_context *ctx)
