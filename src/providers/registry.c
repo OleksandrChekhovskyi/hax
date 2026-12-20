@@ -49,7 +49,7 @@ static const struct provider_def DEFS[] = {
          * models once failed unless both headers named it. Keep the version close to current;
          * see "Version pins" in docs/releasing.md. */
         .extra_headers = "{\"originator\": \"codex_cli_rs\","
-                         " \"User-Agent\": \"codex_cli_rs/0.144.1 hax/" HAX_VERSION "\"}",
+                         " \"User-Agent\": \"codex_cli_rs/0.179.0 hax/" HAX_VERSION "\"}",
         .probe_model = codex_probe_model,
         .list_models = codex_list_models,
         .query_usage = codex_query_usage,

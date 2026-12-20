@@ -97,14 +97,14 @@ jobs:
             version: '15.1'
           - name: openbsd
             operating_system: openbsd
-            version: '7.9'
+            version: '8.0'
     defaults:
       run:
         shell: cpa.sh {0}
     steps:
       - uses: actions/checkout@v7
       - name: Start VM
-        uses: cross-platform-actions/action@v1.4.0
+        uses: cross-platform-actions/action@v1.8.0
         with:
           operating_system: ${{ matrix.operating_system }}
           version: ${{ matrix.version }}

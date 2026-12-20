@@ -158,13 +158,15 @@ def test_hard_mid_text() -> None:
 
 def test_hard_killed_tool() -> None:
     """A verbose tool is killed mid-run and marks its own call as well."""
+    # `exec` leaves no shell to report the kill: OpenBSD's sh prints "Terminated" when its
+    # child dies of the interrupt's SIGTERM, which is output this test does not expect.
     interrupt(
         """
         text Running a slow command.
-        tool bash {"command":"sleep 30"}
+        tool bash {"command":"exec sleep 30"}
         end-turn
         """,
-        ready="[bash] sleep 30",
+        ready="[bash] exec sleep 30",
     ).expect_screen(
         """
         ▌ hax › mock · mock-model
@@ -174,7 +176,7 @@ def test_hard_killed_tool() -> None:
 
         Running a slow command.
 
-        [bash] sleep 30
+        [bash] exec sleep 30
         › [interrupted]
 
         [interrupted]

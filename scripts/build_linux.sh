@@ -97,8 +97,8 @@ as_root apk add --no-cache -q \
 printf '%s\n' 'deps OK'
 
 # Pinned; see "Version pins" in docs/releasing.md.
-CURL_VERSION=8.23.0
-CURL_SHA256=e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72b49
+CURL_VERSION=8.24.0
+CURL_SHA256=879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15ef4
 
 # Alpine's libcurl links OpenSSL and every optional protocol library, quadrupling the binary,
 # so libcurl builds from a pinned release with only what hax uses: HTTP(S) over mbedTLS, gzip,
