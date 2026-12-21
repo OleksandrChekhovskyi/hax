@@ -17,6 +17,9 @@ notes (see [docs/releasing.md](docs/releasing.md)).
   report fails.
 - `hax -p` accepts piped input alongside a prompt and adds it as context, as in
   `gh pr diff 123 | hax -p "any issues?"`.
+- The stats line now shows tokens per second, measured from the first token to the end of the
+  stream, excluding prefill. It appears alongside the existing stats: time elapsed, context
+  usage, and cost.
 - `hax --md [FILE]` prints Markdown formatted on a terminal, as the REPL does, and unchanged when
   piped, so tools can pass their Markdown output through it. Long documents open in your pager.
   `--md=always` formats piped output too, as for `less -R`.
