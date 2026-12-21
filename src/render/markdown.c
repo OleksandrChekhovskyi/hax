@@ -131,7 +131,7 @@ static struct md_wrap_context wrap_context(const struct md_renderer *m)
         .user = m->user,
         .styled = m->styled,
         .in_heading = m->in_heading,
-        .in_bold = m->in_bold,
+        .in_bold = m->in_bold || m->suppress_bold,
         .in_italic = m->in_italic,
         .in_inline_code = m->in_inline_code,
         .in_link = m->in_link,
@@ -370,9 +370,8 @@ static void open_replayed_link(struct md_renderer *m)
 }
 
 /* Escapes from a sub-renderer must update semantic state before the wrapper snapshots a break. */
-static void replay_raw(void *user, const char *s, size_t n)
+static void replay_raw(struct md_renderer *m, const char *s, size_t n)
 {
-    struct md_renderer *m = user;
     size_t start = 0;
     while (start < n) {
         size_t len = s[start] == '\x1b' ? escape_sequence_len(s + start, n - start) : 1;
@@ -457,10 +456,9 @@ static void table_close_bold(void *user)
     close_bold(user);
 }
 
-static void render_inline(void *user, const char *s, size_t n, int bold_base, md_table_emit_fn emit,
-                          void *emit_user)
+static struct md_renderer *new_inline_renderer(const struct md_renderer *m, int bold_base,
+                                               md_emit_fn emit, void *emit_user)
 {
-    struct md_renderer *m = user;
     struct md_renderer *sub = md_new(emit, emit_user, 0, 0);
     if (!m->styled)
         md_set_styled(sub, 0);
@@ -468,8 +466,31 @@ static void render_inline(void *user, const char *s, size_t n, int bold_base, md
     /* A cell or link label renders once it has arrived whole. */
     sub->whole_input = 1;
     sub->suppress_bold = bold_base;
+    return sub;
+}
+
+static void render_inline(void *user, const char *s, size_t n, int bold_base, md_table_emit_fn emit,
+                          void *emit_user)
+{
+    struct md_renderer *sub = new_inline_renderer(user, bold_base, emit, emit_user);
     md_feed(sub, s, n);
     md_flush(sub);
+    md_free(sub);
+}
+
+static void finish_input(struct md_renderer *m);
+
+static void table_reflow_inline(void *user, const char *s, size_t n)
+{
+    struct md_renderer *m = user;
+    struct md_renderer *sub = new_inline_renderer(m, m->in_bold, m->emit_cb, m->user);
+    /* A cell has its own parser state but shares the row with its prefix and the next cell.
+     * Return the wrapper, including its replay buffers, without flushing the row. */
+    sub->wrap = m->wrap;
+    md_feed(sub, s, n);
+    finish_input(sub);
+    m->wrap = sub->wrap;
+    sub->wrap = (struct md_wrap){0};
     md_free(sub);
 }
 
@@ -493,7 +514,7 @@ static struct md_table_context table_context(struct md_renderer *m)
         .emit_direct = table_emit_direct,
         .emit_text = table_emit_text,
         .emit_raw = table_emit_raw,
-        .replay_raw = replay_raw,
+        .reflow_inline = table_reflow_inline,
         .open_bold = table_open_bold,
         .close_bold = table_close_bold,
         .render_inline = render_inline,
@@ -988,7 +1009,7 @@ static void emit_code(struct md_renderer *m, const char *s, size_t n)
 /* A link keeps its Markdown shape with the syntax dimmed, except a file link whose label only names
  * the file, which shows as a `path:line` reference. */
 static void emit_inline_link(struct md_renderer *m, const char *s,
-                             const struct md_inline_link *link)
+                             const struct md_inline_link *link, char next)
 {
     const char *label = s + 1;
     size_t label_len = link->label_end - 1;
@@ -1006,15 +1027,21 @@ static void emit_inline_link(struct md_renderer *m, const char *s,
     }
     const char *shown = kind == MD_LINK_FILE ? reference.data : target;
     size_t shown_len = kind == MD_LINK_FILE ? reference.len : target_len;
+    /* Reserve room for adjacent sentence punctuation without styling it as part of the link. */
     size_t target_cells = display_cells_len(shown, shown_len);
+    if (next && strchr(".,;:!?", next))
+        target_cells++;
     int label_bold_base = m->in_bold || m->in_heading || m->suppress_bold;
     struct cell_count label_count = {0};
     render_inline(m, label, label_len, label_bold_base, count_cells, &label_count);
-    /* A link that fits on a row wraps as one word. */
+    /* Only group links that fit the prose width. Extra terminal columns are for the URL. */
     size_t link_cells = label_count.cells + target_cells + 4;
     settle_dash_space(m);
     struct md_wrap_context ctx = wrap_context(m);
-    int whole = md_wrap_run_fits(&m->wrap, &ctx, (int)link_cells);
+    /* Keep a reflowed field name beside the first link's label when they fit together. */
+    int cell_start = m->inline_only && !m->prev_text_byte;
+    int keep_prefix = cell_start ? (int)label_count.cells + 2 : 0;
+    int whole = md_wrap_run_fits(&m->wrap, &ctx, (int)link_cells, keep_prefix);
     /* A link that does not fit wraps its label instead, starting with the bracket and the label's
      * first word as one run. */
     start_run(m, whole ? link_cells : label_count.first_word_cells + 1);
@@ -1216,8 +1243,11 @@ static enum step_result step_inline(struct md_renderer *m, struct buf *w, size_t
         if (found < 0)
             return STEP_DEFER;
         if (found) {
-            emit_inline_link(m, w->data + *i, &link);
-            *i += link.target_end + 1;
+            size_t end = *i + link.target_end + 1;
+            if (end == w->len && !final && md_wrap_width(&m->wrap) > 0)
+                return STEP_DEFER;
+            emit_inline_link(m, w->data + *i, &link, end < w->len ? w->data[end] : 0);
+            *i = end;
             return STEP_ADVANCED;
         }
         emit_text(m, &c, 1);
@@ -1447,7 +1477,7 @@ void md_feed(struct md_renderer *m, const char *s, size_t n)
     md_process(m, s, n, 0);
 }
 
-void md_flush(struct md_renderer *m)
+static void finish_input(struct md_renderer *m)
 {
     int was_collecting_table = md_table_is_collecting(&m->table);
     struct md_table_context table_ctx = table_context(m);
@@ -1472,7 +1502,11 @@ void md_flush(struct md_renderer *m)
         close_bold(m);
     if (m->in_italic)
         close_italic(m);
+}
 
+void md_flush(struct md_renderer *m)
+{
+    finish_input(m);
     struct md_wrap_context ctx = wrap_context(m);
     md_wrap_flush(&m->wrap, &ctx);
 }

@@ -13,7 +13,7 @@
  * wrap_width). */
 #define WRAP_MIN_CONTENT 8
 
-/* Fewest cells before the edge that a run too long for any row starts in; fewer show a stub. */
+/* Start an overwide run here only if this much of it fits before the prose margin. */
 #define RUN_MIN_START_CELLS 10
 
 void md_wrap_row_reset(struct md_wrap *w)
@@ -485,13 +485,24 @@ static enum run_place place_run(struct md_wrap *w, const struct md_wrap_context 
     int word_cells = run_cells + (can_wrap ? w->col - w->last_break_col : 0);
     if (word_cells <= budget - w->indent_cells)
         return as_word;
-    if (w->col + run_cells <= edge)
+    int stub = budget - w->col < RUN_MIN_START_CELLS;
+    if (!stub && w->col + run_cells <= edge)
         return RUN_PAST_WIDTH;
     if (word_cells <= edge - w->indent_cells)
         return as_word;
     if (run_cells <= edge - w->indent_cells)
         return RUN_OWN_ROW;
-    return edge - w->col < RUN_MIN_START_CELLS ? RUN_SPLIT_NEXT : RUN_SPLIT_HERE;
+    if (!stub && edge - w->col >= RUN_MIN_START_CELLS)
+        return RUN_SPLIT_HERE;
+    /* An opening parenthesis or quote belongs with the URL, not the preceding prose. */
+    if (can_wrap && w->col == w->last_break_col + 1) {
+        size_t i = (size_t)w->last_break_byte + 1;
+        while (i < w->row_buf.len && w->row_meta.data[i])
+            i++;
+        if (i < w->row_buf.len && strchr("(\"'", w->row_buf.data[i]))
+            return RUN_IN_PLACE;
+    }
+    return RUN_SPLIT_NEXT;
 }
 
 void md_wrap_start_run(struct md_wrap *w, const struct md_wrap_context *ctx, int run_cells)
@@ -521,12 +532,21 @@ void md_wrap_keep_row(struct md_wrap *w)
     w->last_break_col = 0;
 }
 
-int md_wrap_run_fits(struct md_wrap *w, const struct md_wrap_context *ctx, int run_cells)
+int md_wrap_run_fits(struct md_wrap *w, const struct md_wrap_context *ctx, int run_cells,
+                     int keep_prefix)
 {
     if (w->width <= 0)
         return 1;
-    enum run_place place = place_run(w, ctx, run_cells);
-    return place != RUN_SPLIT_HERE && place != RUN_SPLIT_NEXT;
+    wrap_drain_cell_stream(w, ctx);
+    if (w->row_has_content)
+        lock_indent(w, ctx);
+    int budget = current_row_budget(w);
+    if (w->edge_cols > 0 && w->edge_cols < budget)
+        budget = w->edge_cols;
+    if (!w->pending_wrap &&
+        (!w->row_has_content || (keep_prefix && keep_prefix <= budget - w->col)))
+        return run_cells <= budget - w->col;
+    return run_cells <= budget - w->indent_cells;
 }
 
 void md_wrap_hold_breaks(struct md_wrap *w, int hold)

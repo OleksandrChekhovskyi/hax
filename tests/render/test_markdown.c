@@ -2931,10 +2931,54 @@ static void test_edge_cols_applies_to_later_output(void)
     free(got);
 }
 
-static void test_link_past_width_stays_whole(void)
+static void test_link_on_wide_terminal(void)
 {
-    char *got = render_on_terminal("one [a label with several words](#x)", 20, 50);
-    EXPECT(got && !strchr(got, '\n'));
+    /* Only the target needs a new row, even when the terminal can show the whole line. */
+    char *got = render_on_terminal("one two [some label words](https://example.org/path).", 30, 64);
+    EXPECT_STR_EQ(got, "one two [some label words]\n(https://example.org/path).");
+    free(got);
+
+    /* A long label is prose, even if its target is short. */
+    got = render_on_terminal("one [a label with several words](#x)", 20, 50);
+    EXPECT_STR_EQ(got, "one [a label with\nseveral words](#x)");
+    free(got);
+
+    /* An overwide target can still use the extra columns when it starts well before the margin. */
+    got = render_on_terminal("one [some label](https://example.org/a/long/path).", 30, 64);
+    EXPECT_STR_EQ(got, "one [some label](https://example.org/a/long/path).");
+    free(got);
+}
+
+static void test_link_in_reflowed_table(void)
+{
+    const char *table =
+        "| Doc |\n|---|\n| See [Getting Started](https://example.org/a/long/path). |";
+    char *got = render_on_terminal(table, 36, 80);
+    EXPECT_STR_EQ(
+        got, "\xe2\x80\xa2 Doc: See [Getting Started]\n  (https://example.org/a/long/path).\n");
+    free(got);
+}
+
+static void test_link_with_trailing_punctuation(void)
+{
+    /* The link fits beside the field name, but its period would move the entire value. */
+    const char *table = "| Doc | Other |\n|---|---|\n"
+                        "| [A useful reference](https://example.org/tips). | Details |";
+    char *got = render_on_terminal(table, 53, 80);
+    EXPECT_STR_EQ(got, "\xe2\x80\xa2 Doc: [A useful reference]\n  (https://example.org/tips).\n"
+                       "  Other: Details\n");
+    free(got);
+
+    /* The closing parenthesis alone would fill the terminal's last column. */
+    const char *input = "See [Quick Start Tips](https://example.org/a/long/path).";
+    got = render_on_terminal(input, 32, (int)strlen(input) - 1);
+    EXPECT_STR_EQ(got, "See [Quick Start Tips]\n(https://example.org/a/long/path).");
+    free(got);
+
+    const char *link = "[Quick Start Tips](https://example.org/tips).";
+    got = render_split(link, (int)strlen(link) - 1, strlen(link) - 1);
+    EXPECT_STR_EQ(got, DIM "[" OFF "Quick Start Tips" DIM "]\n(" OFF URL("https://example.org/tips")
+                           DIM ")" OFF ".");
     free(got);
 }
 
@@ -3545,7 +3589,9 @@ int main(void)
     test_long_code_word_renders_alike_across_feeds();
     test_link_target_that_fits_a_row_starts_one();
     test_edge_cols_applies_to_later_output();
-    test_link_past_width_stays_whole();
+    test_link_on_wide_terminal();
+    test_link_in_reflowed_table();
+    test_link_with_trailing_punctuation();
     test_word_replayed_past_edge_is_not_erased_again();
     test_link_after_em_dash_wraps_dimmed();
     test_link_autolink_drops_brackets();

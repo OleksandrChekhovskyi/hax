@@ -53,11 +53,6 @@ static void emit_raw(void *user, const char *s, size_t n)
         append_output(f, s, n, 1);
 }
 
-static void replay_raw(void *user, const char *s, size_t n)
-{
-    emit_raw(user, s, n);
-}
-
 static void open_bold(void *user)
 {
     emit_raw(user, BLD, strlen(BLD));
@@ -104,7 +99,7 @@ static void setup(struct fixture *f, int wrap_width)
         .emit_direct = emit_direct,
         .emit_text = emit_text,
         .emit_raw = emit_raw,
-        .replay_raw = replay_raw,
+        .reflow_inline = emit_text,
         .open_bold = open_bold,
         .close_bold = close_bold,
         .render_inline = render_inline,

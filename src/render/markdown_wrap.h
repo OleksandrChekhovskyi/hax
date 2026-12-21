@@ -84,16 +84,17 @@ void md_wrap_emit_text(struct md_wrap *w, const struct md_wrap_context *ctx, con
 void md_wrap_emit_raw(struct md_wrap *w, const struct md_wrap_context *ctx, const char *s, size_t n,
                       int verbatim);
 
-/* Prepare for an unbreakable run of run_cells about to be emitted. A run wider than the width stays
- * whole up to the edge where it can, starting a row of its own if need be; one too long for any row
- * continues from where it starts, leaving the words before it in place. */
+/* Prepare for an unbreakable run. Overwide runs may use the terminal's extra columns, but start
+ * a new row if only a stub would fit before the prose margin. */
 void md_wrap_start_run(struct md_wrap *w, const struct md_wrap_context *ctx, int run_cells);
 
 /* Keep the row's content so far in place: no later wrap moves any of it. */
 void md_wrap_keep_row(struct md_wrap *w);
 
-/* Whether md_wrap_start_run() would keep a run of run_cells whole. */
-int md_wrap_run_fits(struct md_wrap *w, const struct md_wrap_context *ctx, int run_cells);
+/* Whether a run fits within the prose width. If keep_prefix cells fit on the current row, prefer
+ * keeping them there over moving the run whole. Pass zero for no such preference. */
+int md_wrap_run_fits(struct md_wrap *w, const struct md_wrap_context *ctx, int run_cells,
+                     int keep_prefix);
 
 /* While held, spaces are not break opportunities. */
 void md_wrap_hold_breaks(struct md_wrap *w, int hold);

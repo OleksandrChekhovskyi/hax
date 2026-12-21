@@ -73,8 +73,9 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 - Shift-Enter inserts a newline in more terminals, such as foot and Rex, where it used to do
   nothing.
 - Markdown rendering handles backslash escapes and a few emphasis quirks that garbled text.
-- Long links, URLs, and code spans wrap more cleanly: a link's text stays together, and a long URL
-  no longer leaves a gap before it or splits where the terminal is wide enough to fit it.
+- Long Markdown links can wrap between the label and URL, including in tables. Long URLs and
+  code spans can use extra terminal space, but start a new line if little room remains before
+  `display_width`.
 - A Markdown table too wide for the terminal no longer shows a bare colon for an empty header cell
   or a line for an empty value.
 - A single Esc cancels a wait such as fetching models, usage, or model details, or a Codex

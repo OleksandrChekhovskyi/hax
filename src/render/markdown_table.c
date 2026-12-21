@@ -106,8 +106,9 @@ static int cell_visible_width(const char *s, size_t n)
     return w;
 }
 
-/* Styled bytes plus per-byte raw/content tags; width excludes raw escapes. */
+/* Reflow needs the source: rendered bytes retain styles but lose link and code boundaries. */
 struct cell {
+    struct buf source;
     struct buf bytes;
     struct buf meta;
     int width;
@@ -132,16 +133,14 @@ static void render_cell(const struct md_table_context *ctx, struct cell *c, cons
     buf_init(&c->meta);
     c->width = 0;
     /* The table owns `\|`, so a cell shows a plain pipe, in code spans too. */
-    struct buf source;
-    buf_init(&source);
+    buf_init(&c->source);
     for (size_t k = 0; k < len; k++) {
         if (text[k] == '\\' && k + 1 < len && text[k + 1] == '|')
             k++;
-        buf_append(&source, text + k, 1);
+        buf_append(&c->source, text + k, 1);
     }
-    ctx->render_inline(ctx->user, source.data ? source.data : "", source.len, bold_base, cell_emit,
-                       c);
-    buf_free(&source);
+    ctx->render_inline(ctx->user, c->source.data ? c->source.data : "", c->source.len, bold_base,
+                       cell_emit, c);
     /* Measure assembled content runs so callback splits cannot divide a codepoint. */
     size_t i = 0;
     while (i < c->bytes.len) {
@@ -159,6 +158,7 @@ static void render_cell(const struct md_table_context *ctx, struct cell *c, cons
 
 static void cell_clear(struct cell *c)
 {
+    buf_free(&c->source);
     buf_free(&c->bytes);
     buf_free(&c->meta);
 }
@@ -173,25 +173,6 @@ static void emit_cell_bytes(const struct md_table_context *ctx, const struct cel
         while (j < c->bytes.len && c->meta.data[j] == kind)
             j++;
         ctx->emit_direct(c->bytes.data + i, j - i, kind ? 1 : 0, ctx->user);
-        i = j;
-    }
-}
-
-/* Reflow replays content through wrapping and cell escapes through semantic style restoration, so
- * spans crossing a break resume on the continuation row. Cell styles are balanced and return to
- * their entry state. */
-static void emit_cell_wrapped(const struct md_table_context *ctx, const struct cell *c)
-{
-    size_t i = 0;
-    while (i < c->bytes.len) {
-        char kind = c->meta.data[i];
-        size_t j = i + 1;
-        while (j < c->bytes.len && c->meta.data[j] == kind)
-            j++;
-        if (kind)
-            ctx->replay_raw(ctx->user, c->bytes.data + i, j - i);
-        else
-            emit_wrapped_text(ctx, c->bytes.data + i, j - i);
         i = j;
     }
 }
@@ -466,12 +447,12 @@ static void finalize_table(struct md_table *t, const struct md_table_context *ct
                     emit_wrapped_text(ctx, "  ", 2);
                 first = 0;
                 if (grid[j].width > 0) {
-                    ctx->open_bold(ctx->user);        /* tracked, so a wrapped label keeps bold */
-                    emit_cell_wrapped(ctx, &grid[j]); /* header label */
+                    ctx->open_bold(ctx->user);
+                    ctx->reflow_inline(ctx->user, grid[j].source.data, grid[j].source.len);
                     ctx->close_bold(ctx->user);
                     emit_wrapped_text(ctx, ": ", 2);
                 }
-                emit_cell_wrapped(ctx, &row[j]);
+                ctx->reflow_inline(ctx->user, row[j].source.data, row[j].source.len);
                 emit_wrapped_text(ctx, "\n", 1);
             }
         }

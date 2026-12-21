@@ -451,6 +451,40 @@ static void test_start_run(void)
     EXPECT_STR_EQ(buf_string(&c.wire),
                   "* one two three xxxx" CUB(5) ERASE "\n  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
 
+    /* A parenthesized URL takes the opener with it even when it needs several rows. */
+    capture_reset(&c);
+    md_wrap_reset(&w, 20, 30);
+    emit_text(&w, &ctx, "more details (");
+    emit_raw(&w, &ctx, BLD);
+    ctx.in_bold = 1;
+    md_wrap_start_run(&w, &ctx, 32);
+    emit_text(&w, &ctx, "https://example.org/a/long/path/");
+    emit_raw(&w, &ctx, OFF);
+    ctx.in_bold = 0;
+    emit_text(&w, &ctx, ").");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "more details (" BLD "https:" CUB(8) ERASE
+                  "\n" OFF "(" BLD "https://example.org/a/long/path/" OFF ").");
+
+    capture_reset(&c);
+    md_wrap_reset(&w, 20, 30);
+    emit_text(&w, &ctx, "more details \"");
+    md_wrap_start_run(&w, &ctx, 32);
+    emit_text(&w, &ctx, "https://example.org/a/long/path/\".");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.text),
+                  "more details \"https:\n\"https://example.org/a/long/path/\".");
+
+    /* The readable margin, not the terminal edge, determines whether only a stub fits. */
+    capture_reset(&c);
+    md_wrap_reset(&w, 20, 60);
+    emit_text(&w, &ctx, "* one two three");
+    md_wrap_keep_row(&w);
+    md_wrap_start_run(&w, &ctx, 25);
+    emit_text(&w, &ctx, "xxxxxxxxxxxxxxxxxxxxxxxxx");
+    md_wrap_flush(&w, &ctx);
+    EXPECT_STR_EQ(buf_string(&c.wire), "* one two three\n  xxxxxxxxxxxxxxxxxxxxxxxxx");
+
     teardown(&w, &c);
 }
 
@@ -463,8 +497,11 @@ static void test_run_fits(void)
     md_wrap_reset(&w, 20, 21);
 
     emit_text(&w, &ctx, "* one two ");
-    EXPECT(md_wrap_run_fits(&w, &ctx, 18));
-    EXPECT(!md_wrap_run_fits(&w, &ctx, 30));
+    EXPECT(md_wrap_run_fits(&w, &ctx, 18, 0));
+    EXPECT(!md_wrap_run_fits(&w, &ctx, 19, 0));
+    EXPECT(!md_wrap_run_fits(&w, &ctx, 30, 0));
+    EXPECT(!md_wrap_run_fits(&w, &ctx, 18, 10));
+    EXPECT(md_wrap_run_fits(&w, &ctx, 18, 11));
 
     teardown(&w, &c);
 }

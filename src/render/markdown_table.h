@@ -32,8 +32,8 @@ struct md_table_context {
     void (*emit_text)(void *user, const char *s, size_t n);
     void (*emit_raw)(void *user, const char *s, size_t n);
 
-    /* Reflowed styles update parser state so wrap continuations can restore active SGR. */
-    void (*replay_raw)(void *user, const char *s, size_t n);
+    /* Render cell source into the current row, inheriting bold for header labels. */
+    void (*reflow_inline)(void *user, const char *s, size_t n);
     void (*open_bold)(void *user);
     void (*close_bold)(void *user);
 
