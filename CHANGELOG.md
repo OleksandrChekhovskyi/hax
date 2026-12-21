@@ -7,6 +7,8 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-22
+
 ### Added
 
 - `hax -p` accepts piped input alongside a prompt, as in `gh pr diff 123 | hax -p "any issues?"`.
