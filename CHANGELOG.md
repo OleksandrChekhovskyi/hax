@@ -9,90 +9,59 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 ### Added
 
-- Terminals that show program status (OSC 7501) now see whether hax is working, waiting for you,
-  done, or failed, and can mark the tab that needs you. The new `program_status` setting turns this
-  off.
-- `hax --usage` prints account usage without starting the REPL: for every provider with credentials
-  that reports usage, or for the one `--provider` or `--preset` names. It exits nonzero when a
-  report fails.
-- `hax -p` accepts piped input alongside a prompt and adds it as context, as in
-  `gh pr diff 123 | hax -p "any issues?"`.
-- `hax --md [FILE]` prints Markdown formatted on a terminal, as the REPL does, and unchanged when
-  piped, so tools can pass their Markdown output through it. Long documents open in your pager.
-  `--md=always` formats piped output too, as for `less -R`.
-- With llama.cpp, `/effort` offers the reasoning levels the model supports, such as Qwen4's `low`,
-  `high`, and `xhigh`, and `none` to turn thinking off.
-- `reasoning_format: chat-template` supports OpenAI-compatible servers, such as SGLang, that switch
-  thinking through the model's chat template.
+- `hax -p` accepts piped input alongside a prompt, as in `gh pr diff 123 | hax -p "any issues?"`.
+- `hax --usage` prints account usage without starting the REPL, for every provider you have
+  credentials for that reports it. Add `--provider` or `--preset` to check just one.
+- `hax --md [FILE]` shows Markdown formatted on a terminal, with long documents in your pager, and
+  passes it through unchanged when piped. `--md=always` formats piped output too.
+- `/effort` works with llama.cpp: it offers the reasoning levels the model supports, and `none` if
+  thinking can be turned off. Levels need a recent `llama-server`. For other servers that control
+  thinking through the chat template, such as SGLang, set `reasoning_format` to `chat-template`.
+- Terminals that support program status (OSC 7501) can show whether hax is working, waiting for
+  you, done, or failed, and mark the tab that needs you. Set `program_status` to `off` to disable.
 
 ### Changed
 
-- llama.cpp shows a split model by its name, without the `-00001-of-00002` shard suffix of its
-  file name.
+- The `edit` tool can make several changes to a file in one call. Models, GPT especially, finish
+  edits in fewer turns and rely less on Python scripts, so you see diffs instead.
+- Markdown is easier to read: links are less cluttered and clickable in terminals that support it,
+  file links show as `path:line`, long headings and quotes wrap cleanly, and dividers are a short
+  rule.
+- `hax -p` formats its answer as Markdown on a terminal. Piped or redirected output is unchanged.
+- The default system prompt is shorter. It no longer asks for a build and test run after every
+  change, leaving that to the task and your project's guidance, and it steers models away from
+  chaining unrelated shell commands, so each step is easier to follow.
+- The bell rings only if you switched away from the terminal, and is now used by default on all
+  terminals as the notification mechanism. Set `notify` to `bel` to ring every time, or to `osc9`
+  for desktop notifications, now with a preview of the answer.
 - An effort the model doesn't offer becomes the nearest level in the direction it leans (`xhigh`
   prefers `max` to `high`) and no longer falls to `none`, which turned reasoning off.
-- The shorter default system prompt emphasizes focused, readable changes and reviews that lead
-  with findings. It leaves the choice of checks to the task and your project's guidance.
-- The `edit` tool can also make several replacements to one file in a call, applied in order and
-  all or none. Models that made one edit per turn, GPT models especially, now change a file in
-  fewer turns, and models that edited through Python scripts edit natively, so you see diffs.
-- Prompt guidance favors separate tool calls over unrelated shell commands chained into one, so
-  each step shows on its own in the conversation and is easier to follow and steer.
-- The bell rings only when hax finishes or stops after the terminal window lost focus; in tmux,
-  that needs `set -g focus-events on`. `notify: bel` rings every time, as before. The bell also
-  replaces the desktop notification some terminals got before; `notify: osc9` brings that back, now
-  with a preview of the answer.
-- `hax -c` and `--resume` show the conversation right away instead of pausing while the model's
-  details are fetched. The stats line under the resumed conversation shows the context limit it
-  was recorded with. Where none was recorded, as in conversations from earlier versions, it shows
-  the limit known at that moment, which can differ from the one shown originally.
-- `hax -p` prints its banner as soon as it starts instead of after the model's details are
-  fetched, so a program running hax in the background sees the session id right away. SIGUSR1
-  and SIGINT work from then on.
-- `/session`, and a message sent right after resuming or switching models, show a spinner while
-  they wait for the model's details. Esc cancels the wait, as in `/model`, and an unsent message
-  returns to the editor.
-- The `bash` and `read` tools keep up to 4 KiB of each output line instead of 500 bytes, so the
-  model sees whole paragraphs of Markdown written one paragraph per line, including answers from
-  `hax -p` run as a subagent. Minified files and other very long lines are still cut short.
-- `hax -p` shows its answer as formatted Markdown when stdout is a terminal, as the REPL does.
-  Piped or redirected output stays unformatted, and the `markdown` setting turns formatting off.
-- `hax -p` prints the session id on its own line below the banner, so the banner no longer wraps
-  on common terminal widths with long model names.
-- Markdown dividers (`---`) show as a short dim rule, which is easier to spot than the dots before.
-- Long Markdown headings wrap at word boundaries like the rest of the text, and a heading always
-  has a blank line above it.
-- Markdown links dim their brackets, `<url>` shows just the URL, and a link whose text names a
-  file shows as a `path:line` reference. URLs are terminal hyperlinks, so one the terminal wraps
-  still opens in full.
-- Markdown quotes dim their `>` markers, and a long quoted line wraps under its text rather than
-  back to the line start.
+- Resuming a conversation shows it right away instead of pausing to fetch model details. When hax
+  does need to wait for them, it shows a spinner that Esc cancels.
+- The `bash` and `read` tools keep up to 4 KiB of each line instead of 500 bytes, so long paragraphs
+  reach the model whole, including answers from subagents.
+- `hax -p` prints its session id immediately, on its own line below the banner, so a program running
+  hax in the background can pick it up right away.
+- llama.cpp models split into several files show without the `-00001-of-00002` suffix.
 
 ### Fixed
 
-- Shift-Enter inserts a newline in more terminals, such as foot and Rex, where it used to do
-  nothing.
-- Markdown rendering handles backslash escapes and a few emphasis quirks that garbled text.
-- Long Markdown links can wrap between the label and URL, including in tables. Long URLs and
-  code spans can use extra terminal space, but start a new line if little room remains before
-  `display_width`.
-- A Markdown table too wide for the terminal no longer shows a bare colon for an empty header cell
-  or a line for an empty value.
+- Recent GPT models now cache the system prompt on `codex`, `openai`, and the OpenCode providers, so
+  turns cost less and use less of your subscription limits. For a custom Responses provider in
+  front of OpenAI, set `system_message` to `developer`. Cost estimates for OpenAI models now include
+  the higher price of cache writes.
+- Compaction recovers when a reply fills the context window, as on a local server with a small
+  context, instead of failing with "response incomplete: length".
 - A single Esc cancels a wait such as fetching models, usage, or model details, or a Codex
   login step. It took two presses, and the first showed nothing.
 - Esc takes effect immediately on a response that has not started streaming, instead of after up
   to a second, and hax no longer takes up to a second to exit while model details or the model
   catalog are still being fetched.
-- On `codex`, `openai`, and the OpenCode providers, recent GPT models cache the system prompt
-  instead of reading it in full every turn, so turns cost less and use less of a subscription's
-  limits. A custom Responses provider in front of OpenAI can opt in with `system_message`.
-- Cost estimates for OpenAI models include the higher price of prompt-cache writes.
-- An error Codex reports in the middle of a reply, such as an overloaded server, shows the server's
-  message instead of a bare "provider error".
-- `/usage` on `opencode-go` says when the API key has no Go subscription, instead of a generic
-  fetch failure.
-- Compaction recovers when a reply fills the context window, as on a local server with a small
-  context, instead of failing with "response incomplete: length".
+- Shift-Enter inserts a newline in more terminals, such as foot and Rex.
+- Markdown with backslash escapes or stray `*` and `_` characters is no longer garbled. Long links
+  and URLs wrap without odd gaps, and wide tables no longer show stray colons for empty cells.
+- Errors say more: Codex failures in the middle of a reply show the server's message, and `/usage`
+  on `opencode-go` says when the API key has no Go subscription.
 
 ## [0.7.0] - 2026-11-12
 
