@@ -2,13 +2,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
 #include "harness.h"
 #include "paste_image.h"
 #include "xalloc.h"
+#include "system/clock.h"
 #include "system/tempfiles.h"
+#include "terminal/clipboard.h"
 
 static void expect_normalized_text(const char *input, size_t input_len, const char *expected)
 {
@@ -74,7 +77,12 @@ static void install_fake_helpers(const char *dir)
 {
     static const char SCRIPT[] =
         "#!/bin/sh\n"
-        "case \"$0\" in *xclip|*xsel)\n"
+        "case \"$0\" in\n"
+        "*powershell.exe)\n"
+        "  [ -n \"$FAKE_WINDOWS_IMAGE\" ] || exit 1\n"
+        "  : > \"$FAKE_WINDOWS_IMAGE.called\"\n"
+        "  exec cat \"$FAKE_WINDOWS_IMAGE\";;\n"
+        "*xclip|*xsel)\n"
         "  [ -n \"$FAKE_X11_IMG_MIME\" ] && "
         "FAKE_IMG_MIME=$FAKE_X11_IMG_MIME FAKE_IMG_FILE=$FAKE_X11_IMG_FILE\n"
         "  [ -n \"$FAKE_X11_TEXT\" ] && FAKE_TEXT=$FAKE_X11_TEXT\n"
@@ -104,7 +112,8 @@ static void install_fake_helpers(const char *dir)
         "fi\n"
         "[ -n \"$FAKE_TEXT\" ] && exec printf '%s' \"$FAKE_TEXT\"\n"
         "exit 1\n";
-    static const char *const NAMES[] = {"wl-paste", "xclip", "xsel", "pbpaste", "osascript"};
+    static const char *const NAMES[] = {"wl-paste", "xclip",     "xsel",
+                                        "pbpaste",  "osascript", "powershell.exe"};
     for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
         char *path = xasprintf("%s/%s", dir, NAMES[i]);
         write_file(path, SCRIPT, sizeof(SCRIPT) - 1, 0755);
@@ -156,6 +165,76 @@ static void test_capture_image_to_marker(void)
     }
     free(img);
 }
+
+#ifdef __linux__
+static void set_or_unset_env(const char *name, const char *value)
+{
+    if (value)
+        setenv(name, value, 1);
+    else
+        unsetenv(name);
+}
+
+static void test_wsl_image_fallback(void)
+{
+    char *img = xasprintf("%s/windows.png", t_tempdir());
+    char *called = xasprintf("%s.called", img);
+    write_file(img, TINY_PNG, sizeof(TINY_PNG), 0644);
+    setenv("WSL_DISTRO_NAME", "Ubuntu", 1);
+    setenv("FAKE_WINDOWS_IMAGE", img, 1);
+
+    const struct {
+        const char *wayland_display;
+        const char *offered_image_type;
+        const char *image_file;
+        const char *text;
+        int expect_powershell;
+        int expect_image;
+    } cases[] = {
+        /* No helper answers. */
+        {"fake-0", NULL, NULL, NULL, 1, 1},
+        /* Supported image: read, then failing to read. */
+        {"fake-0", "image/png", img, NULL, 0, 1},
+        {"fake-0", "image/png", NULL, "linux text", 0, 0},
+        {NULL, "image/png", NULL, "linux text", 0, 0},
+        /* Unsupported image, alone and alongside text. */
+        {"fake-0", "image/bmp", NULL, NULL, 1, 1},
+        {"fake-0", "image/bmp", NULL, "linux text", 1, 1},
+        /* Text only is conclusive on Wayland but not on X11. */
+        {"fake-0", NULL, NULL, "linux text", 0, 0},
+        {NULL, NULL, NULL, "linux text", 1, 1},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        set_or_unset_env("WAYLAND_DISPLAY", cases[i].wayland_display);
+        set_or_unset_env("FAKE_IMG_MIME", cases[i].offered_image_type);
+        set_or_unset_env("FAKE_IMG_FILE", cases[i].image_file);
+        set_or_unset_env("FAKE_TEXT", cases[i].text);
+        unlink(called);
+
+        char *pasted = paste_image_capture();
+        EXPECT((access(called, F_OK) == 0) == cases[i].expect_powershell);
+        if (cases[i].expect_image)
+            EXPECT(pasted && strncmp(pasted, "[pasted image: ", 15) == 0);
+        else
+            EXPECT_STR_EQ(pasted, cases[i].text);
+        free(pasted);
+    }
+
+    /* PowerShell must leave the last second of the deadline to the text paste. */
+    unsetenv("FAKE_TEXT");
+    unlink(called);
+    size_t image_len;
+    EXPECT(clipboard_paste_image(&image_len, monotonic_ms() + 900) == NULL);
+    EXPECT(access(called, F_OK) < 0);
+
+    tempfiles_cleanup();
+    free(called);
+    free(img);
+    setenv("WAYLAND_DISPLAY", "fake-0", 1);
+    unsetenv("FAKE_WINDOWS_IMAGE");
+    unsetenv("WSL_DISTRO_NAME");
+}
+#endif
 
 static void test_capture_garbage_image_falls_back_to_text(void)
 {
@@ -358,6 +437,9 @@ int main(void)
     setenv("TMPDIR", t_tempdir(), 1);
     setenv("WAYLAND_DISPLAY", "fake-0", 1);
 
+#ifdef __linux__
+    test_wsl_image_fallback();
+#endif
     test_capture_image_to_marker();
     test_capture_garbage_image_falls_back_to_text();
     test_capture_empty_clipboard_returns_null();
