@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/utsname.h>
+#endif
 /* fstat backs the __APPLE__-only osascript path, which the Linux lint pass
  * cannot see; the wait macros are used unconditionally but glibc also leaks
  * them through <stdlib.h>, so the include cleaner cannot attribute them. */
@@ -17,6 +20,9 @@
 /* The buf builders are __APPLE__-only here, invisible to the Linux lint pass. */
 #include "buf.h" // IWYU pragma: keep
 #include "system/fd.h"
+#ifdef __linux__
+#include "system/fs.h"
+#endif
 /* path_join is __APPLE__-only here, invisible to the Linux lint pass. */
 #include "system/path.h" // IWYU pragma: keep
 #include "system/spawn.h"
@@ -27,6 +33,11 @@
 #define CLIPBOARD_IMAGE_MAX_BYTES (64u << 20)
 #define CLIPBOARD_TEXT_MAX_BYTES  (1u << 20)
 #define CLIPBOARD_TYPES_MAX_BYTES (64u << 10)
+
+#ifdef __linux__
+/* Time withheld from PowerShell so a slow start cannot starve the text paste that follows. */
+#define TEXT_FALLBACK_RESERVE_MS 1000
+#endif
 
 #define OSC52_PREFIX      ANSI_ESC "]52;c;"
 #define OSC52_SUFFIX      ANSI_BEL
@@ -231,6 +242,41 @@ static char *paste_image_with_osascript(size_t *out_len, long deadline_ms)
 }
 #else
 
+#ifdef __linux__
+static int running_under_wsl(void)
+{
+    if (getenv("WSL_DISTRO_NAME") || getenv("WSL_INTEROP"))
+        return 1;
+
+    /* Long-lived tmux servers can lack the WSL environment. */
+    struct utsname kernel;
+    return uname(&kernel) == 0 &&
+           (strstr(kernel.release, "WSL") || strstr(kernel.release, "Microsoft") ||
+            strstr(kernel.release, "microsoft"));
+}
+
+static char *paste_image_with_powershell(size_t *out_len, long deadline_ms)
+{
+    /* Encode to a seekable stream, then bypass PowerShell's text output encoding. */
+    static const char SCRIPT[] = "$ErrorActionPreference='Stop';"
+                                 "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
+                                 "$image=[Windows.Forms.Clipboard]::GetImage();"
+                                 "if (!$image) { exit 1 };"
+                                 "$png=New-Object IO.MemoryStream;"
+                                 "$image.Save($png,[Drawing.Imaging.ImageFormat]::Png);"
+                                 "$png.WriteTo([Console]::OpenStandardOutput())";
+    /* PATH can cross into Windows mounts even before the helper starts. */
+    if (monotonic_ms() >= deadline_ms)
+        return NULL;
+    char *path = fs_which("powershell.exe");
+    const char *exe = path ? path : "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
+    const char *argv[] = {exe, "-NoProfile", "-NonInteractive", "-STA", "-Command", SCRIPT, NULL};
+    char *image = capture_helper_output(argv, CLIPBOARD_IMAGE_MAX_BYTES, deadline_ms, out_len);
+    free(path);
+    return image;
+}
+#endif
+
 /* Return the most preferred supported MIME type, borrowed from a static table. */
 static const char *pick_image_mime_type(const char *offered_types)
 {
@@ -259,21 +305,51 @@ static const char *pick_image_mime_type(const char *offered_types)
     return selected_type;
 }
 
-/* `listing_succeeded` distinguishes an authoritative no-image result from an unavailable helper. */
-static const char *list_image_mime_type(const char *const *argv, int *listing_succeeded,
-                                        long deadline_ms)
+static int offers_image_type(const char *offered_types)
+{
+    return strncmp(offered_types, "image/", 6) == 0 || strstr(offered_types, "\nimage/") != NULL;
+}
+
+/* Clear `windows_fallback_allowed` when the answer rules out reading the Windows clipboard, which
+ * may hold older, unrelated content. */
+static char *paste_image_with_wayland_or_x11(size_t *out_len, int *windows_fallback_allowed,
+                                             long deadline_ms)
 {
     size_t listing_len;
+    /* Prefer the Wayland clipboard over the potentially stale XWayland selection. */
+    if (getenv("WAYLAND_DISPLAY")) {
+        const char *list_argv[] = {"wl-paste", "--list-types", NULL};
+        char *listing =
+            capture_helper_output(list_argv, CLIPBOARD_TYPES_MAX_BYTES, deadline_ms, &listing_len);
+        if (listing) {
+            const char *mime_type = pick_image_mime_type(listing);
+            /* WSLg offers Windows images only in formats we do not support, such as image/bmp. */
+            if (mime_type || !offers_image_type(listing))
+                *windows_fallback_allowed = 0;
+            free(listing);
+            if (!mime_type)
+                return NULL;
+            const char *read_argv[] = {"wl-paste", "-t", mime_type, NULL};
+            return capture_helper_output(read_argv, CLIPBOARD_IMAGE_MAX_BYTES, deadline_ms,
+                                         out_len);
+        }
+    }
+
+    const char *list_argv[] = {"xclip", "-selection", "clipboard", "-t", "TARGETS", "-o", NULL};
     char *listing =
-        capture_helper_output(argv, CLIPBOARD_TYPES_MAX_BYTES, deadline_ms, &listing_len);
+        capture_helper_output(list_argv, CLIPBOARD_TYPES_MAX_BYTES, deadline_ms, &listing_len);
     if (!listing)
         return NULL;
-
-    if (listing_succeeded)
-        *listing_succeeded = 1;
     const char *mime_type = pick_image_mime_type(listing);
     free(listing);
-    return mime_type;
+    /* Unlike Wayland, a text-only X11 answer is inconclusive: WSLg advertises the same fixed text
+     * targets to X11 clients even when Windows holds an image. See weston_wm_send_targets() in
+     * https://github.com/microsoft/weston-mirror/blob/working/xwayland/selection.c */
+    if (!mime_type)
+        return NULL;
+    *windows_fallback_allowed = 0;
+    const char *read_argv[] = {"xclip", "-selection", "clipboard", "-t", mime_type, "-o", NULL};
+    return capture_helper_output(read_argv, CLIPBOARD_IMAGE_MAX_BYTES, deadline_ms, out_len);
 }
 #endif /* __APPLE__ */
 
@@ -282,26 +358,13 @@ char *clipboard_paste_image(size_t *out_len, long deadline_ms)
 #ifdef __APPLE__
     return paste_image_with_osascript(out_len, deadline_ms);
 #else
-    /* Prefer the Wayland clipboard over the potentially stale XWayland selection. */
-    if (getenv("WAYLAND_DISPLAY")) {
-        const char *list_argv[] = {"wl-paste", "--list-types", NULL};
-        int listing_succeeded = 0;
-        const char *mime_type = list_image_mime_type(list_argv, &listing_succeeded, deadline_ms);
-        if (mime_type) {
-            const char *read_argv[] = {"wl-paste", "-t", mime_type, NULL};
-            return capture_helper_output(read_argv, CLIPBOARD_IMAGE_MAX_BYTES, deadline_ms,
-                                         out_len);
-        }
-        if (listing_succeeded)
-            return NULL;
-    }
-
-    const char *list_argv[] = {"xclip", "-selection", "clipboard", "-t", "TARGETS", "-o", NULL};
-    const char *mime_type = list_image_mime_type(list_argv, NULL, deadline_ms);
-    if (!mime_type)
-        return NULL;
-    const char *read_argv[] = {"xclip", "-selection", "clipboard", "-t", mime_type, "-o", NULL};
-    return capture_helper_output(read_argv, CLIPBOARD_IMAGE_MAX_BYTES, deadline_ms, out_len);
+    int windows_fallback_allowed = 1;
+    char *image = paste_image_with_wayland_or_x11(out_len, &windows_fallback_allowed, deadline_ms);
+#ifdef __linux__
+    if (!image && windows_fallback_allowed && running_under_wsl())
+        return paste_image_with_powershell(out_len, deadline_ms - TEXT_FALLBACK_RESERVE_MS);
+#endif
+    return image;
 #endif
 }
 
