@@ -28,5 +28,7 @@ void format_tokens(char *out, size_t out_size, long tokens);
 /* Include the usage percentage when context_limit is positive; negative context_tokens means
  * unknown usage ("? / 256k", no percentage). */
 void format_context(char *out, size_t out_size, long context_tokens, long context_limit);
+/* Show tokens per second */
+void format_tps(char *out, size_t out_size, float tps);
 
 #endif /* HAX_TEXT_FMT_H */

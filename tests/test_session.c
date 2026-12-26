@@ -42,9 +42,10 @@ static int turn_usage_equal(const struct turn_usage *a, const struct turn_usage 
            a->usage.cache_write_tokens == b->usage.cache_write_tokens &&
            a->usage.cache_write_1h_tokens == b->usage.cache_write_1h_tokens &&
            a->usage.cost == b->usage.cost && a->elapsed_ms == b->elapsed_ms &&
-           a->cost_input == b->cost_input && a->cost_cache_read == b->cost_cache_read &&
-           a->cost_cache_write == b->cost_cache_write && a->cost_output == b->cost_output &&
-           a->cost_total == b->cost_total && a->cost_estimated == b->cost_estimated &&
+           a->first_token_offset_ms == b->first_token_offset_ms && a->cost_input == b->cost_input &&
+           a->cost_cache_read == b->cost_cache_read && a->cost_cache_write == b->cost_cache_write &&
+           a->cost_output == b->cost_output && a->cost_total == b->cost_total &&
+           a->cost_estimated == b->cost_estimated &&
            a->uncached_input_tokens == b->uncached_input_tokens &&
            a->context_limit == b->context_limit &&
            nullable_strings_equal(a->provenance.provider_label, b->provenance.provider_label) &&
@@ -112,6 +113,7 @@ static struct turn_usage ESTIMATED_USAGE = {
               .cache_write_1h_tokens = -1,
               .cost = -1},
     .elapsed_ms = 42000,
+    .first_token_offset_ms = 200,
     .uncached_input_tokens = 5800,
     .cost_input = 0.025,
     .cost_cache_read = 0.048,
@@ -135,6 +137,7 @@ static struct turn_usage EXACT_USAGE = {
               .cache_write_1h_tokens = -1,
               .cost = 0.0012},
     .elapsed_ms = -1,
+    .first_token_offset_ms = -1,
     .uncached_input_tokens = 1000,
     .cost_input = -1,
     .cost_cache_read = -1,

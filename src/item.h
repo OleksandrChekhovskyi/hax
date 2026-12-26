@@ -151,6 +151,8 @@ struct turn_usage {
     struct stream_usage usage;
     long elapsed_ms;            /* wall time of this attempt; -1 = unknown */
     long uncached_input_tokens; /* count priced by cost_input; -1 = unknown */
+    /* offset from attempt start to first generated; -1 = unknown */
+    long first_token_offset_ms;
     double cost_input;
     double cost_cache_read;
     double cost_cache_write; /* includes the 1-hour surcharge */
