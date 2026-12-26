@@ -7,6 +7,11 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 ## [Unreleased]
 
+### Added
+
+- On WSL, Ctrl-V can now paste images from the Windows clipboard via PowerShell even without
+  `wl-paste` or `xclip`.
+
 ## [0.8.0] - 2026-12-22
 
 ### Added

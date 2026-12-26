@@ -204,11 +204,16 @@ Mention a file as ordinary prompt text, for example `@src/main.c`. With `fzf` in
 tracked and untracked-but-not-ignored files. `@../`, `@~/`, and absolute prefixes search from the
 named directory. Selecting a file inserts its path; the model reads it only if needed.
 
-Ctrl-V copies a clipboard image to a temporary file and inserts its path. On Linux and the BSDs
-this requires `wl-paste` (Wayland) or `xclip` (X11); macOS works without an extra utility. If no
-image is present, Ctrl-V pastes text. Image understanding also depends on the selected
-model/provider; hax detects support when metadata is available, and `image_input` can override
-detection.
+Ctrl-V copies a clipboard image to a temporary file and inserts its path. If no image is available,
+hax tries to paste text instead.
+
+On Linux and the BSDs, hax uses `wl-paste` (Wayland) or `xclip` (X11). On WSL, hax can also read an
+image from the Windows clipboard with `powershell.exe`. It does so unless `wl-paste` reports a
+clipboard without images, or either utility offers a PNG, JPEG, GIF, or WebP image. This fallback
+requires WSL interop and works for images only. macOS needs no extra utility.
+
+Image understanding depends on the selected model/provider. hax detects support when metadata is
+available, and `image_input` can override detection.
 
 ## Sessions and prompt history
 
