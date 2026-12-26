@@ -9,6 +9,7 @@
 #include "provider.h"
 #include "turn.h"
 #include "xalloc.h"
+#include "system/clock.h"
 #include "transport/api_error.h"
 
 static const struct stream_usage UNREPORTED_USAGE = {-1, -1, -1, -1, -1, -1};
@@ -56,6 +57,12 @@ static int sink_on_event(const struct stream_event *event, void *user)
         }
     } else if (event->kind == EV_RETRY) {
         attempt_log_retry(&stream->attempts, event->u.retry.usage, event->u.retry.delay_ms);
+    } else if (stream->attempts.generating == 0 &&
+               (event->kind == EV_TEXT_DELTA || event->kind == EV_REASONING_DELTA ||
+                event->kind == EV_TOOL_CALL_START)) {
+        stream->attempts.generating = 1;
+        stream->attempts.first_token_offset_ms =
+            monotonic_ms() - stream->attempts.attempt_started_ms;
     }
 
     if (sink->observer)
@@ -75,6 +82,8 @@ void agent_stream_request(struct agent_stream *stream, struct provider *provider
                           void *observer_user, agent_signal_cb poll, void *poll_user)
 {
     turn_reset(&stream->assembly);
+    stream->attempts.generating = 0;
+    stream->attempts.first_token_offset_ms = -1;
     stream->usage = UNREPORTED_USAGE;
     free(stream->error_message);
     stream->error_message = NULL;

@@ -169,6 +169,27 @@ static void account_item(struct agent_stats *stats, const struct item *item,
     }
 }
 
+float agent_last_request_tps(const struct agent_session *session, size_t floor)
+{
+    const struct turn_usage *last_usage = NULL;
+    for (size_t i = session->n_items; i > floor; i--) {
+        const struct item *item = &session->items[i - 1];
+        if (item->kind == ITEM_TURN_USAGE && item->usage &&
+            item->origin != ITEM_ORIGIN_COMPACTION) {
+            last_usage = item->usage;
+            break;
+        }
+    }
+    float tps = -1.0F;
+    if (last_usage != NULL && last_usage->first_token_offset_ms >= 0 &&
+        last_usage->usage.output_tokens >= 0) {
+        long generation_ms = last_usage->elapsed_ms - last_usage->first_token_offset_ms;
+        if (generation_ms > 0)
+            tps = (last_usage->usage.output_tokens * 1000.0F) / generation_ms;
+    }
+    return tps;
+}
+
 void agent_stats_collect(const struct agent_session *session, size_t from_item, size_t from_retired,
                          const struct provider *provider, struct agent_stats *out)
 {
@@ -182,14 +203,18 @@ void agent_stats_collect(const struct agent_session *session, size_t from_item, 
 }
 
 int agent_format_stats_segments(char segments[][AGENT_STATS_SEGMENT_LEN], long context_tokens,
-                                long context_limit, long elapsed_ms, double session_spend,
-                                int spend_estimated)
+                                long context_limit, long elapsed_ms, float tps,
+                                double session_spend, int spend_estimated)
 {
     int count = 0;
     char value[AGENT_STATS_SEGMENT_LEN - 16];
 
     if (elapsed_ms >= 0) {
         format_duration(value, sizeof(value), elapsed_ms);
+        snprintf(segments[count++], AGENT_STATS_SEGMENT_LEN, "%s", value);
+    }
+    if (tps > -1) {
+        format_tps(value, sizeof(value), tps);
         snprintf(segments[count++], AGENT_STATS_SEGMENT_LEN, "%s", value);
     }
     if (context_tokens >= 0) {

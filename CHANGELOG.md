@@ -6,6 +6,9 @@ Notable user-facing changes, newest first. The format follows
 notes (see [docs/releasing.md](docs/releasing.md)).
 
 ## [Unreleased]
+- The stats line now shows tokens per second, measured from the first token to the end of the
+  stream, excluding prefill. It appears alongside the existing stats: time elapsed, context
+  usage, and cost.
 
 ## [0.8.0] - 2026-12-22
 
