@@ -74,7 +74,9 @@ static void test_copilot_availability_uses_explicit_token(void)
     setenv("GH_TOKEN", "unrelated", 1);
     provider_prepare_availability(def, &availability);
     EXPECT(!availability.available);
-    EXPECT_STR_EQ(availability.reason, "COPILOT_GITHUB_TOKEN not set");
+    EXPECT(availability.reason != NULL);
+    if (availability.reason)
+        EXPECT_STR_EQ(availability.reason, "COPILOT_GITHUB_TOKEN not set");
     provider_availability_clear(&availability);
     unsetenv("GH_TOKEN");
 

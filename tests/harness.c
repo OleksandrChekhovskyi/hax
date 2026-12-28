@@ -24,6 +24,9 @@ static int t_is_inherited_setting(const char *name, size_t length)
 
     if (strncmp(name, "HAX_", 4) == 0)
         return 1;
+    if (length == sizeof("COPILOT_GITHUB_TOKEN") - 1 &&
+        memcmp(name, "COPILOT_GITHUB_TOKEN", length) == 0)
+        return 1;
     if (strncmp(name, "XDG_", 4) == 0 && length > home_length &&
         memcmp(name + length - home_length, home_suffix, home_length) == 0)
         return 1;

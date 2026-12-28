@@ -76,8 +76,9 @@ static const struct model_route CHAT = {"openai-completions", "/chat/completions
 static const struct model_route RESPONSES = {"openai-responses", "/responses"};
 static const struct model_route MESSAGES = {"anthropic-messages", "/v1/messages"};
 
-static const struct model_route *model_route(const json_t *entry, const json_t *capabilities)
+static const struct model_route *model_route(const json_t *entry)
 {
+    const json_t *capabilities = json_object_get(entry, "capabilities");
     const char *type = json_string_value(json_object_get(capabilities, "type"));
     const json_t *policy = json_object_get(entry, "policy");
     const char *state = json_string_value(json_object_get(policy, "state"));
@@ -105,7 +106,7 @@ static enum provider_cap bool_cap(const json_t *value)
 void copilot_parse_model(const json_t *entry, struct model_info *info)
 {
     const json_t *capabilities = json_object_get(entry, "capabilities");
-    info->route = model_route(entry, capabilities);
+    info->route = model_route(entry);
     const json_t *limits = json_object_get(capabilities, "limits");
     json_int_t context = json_integer_value(json_object_get(limits, "max_context_window_tokens"));
     json_int_t output = json_integer_value(json_object_get(limits, "max_output_tokens"));
@@ -125,6 +126,19 @@ void copilot_parse_model(const json_t *entry, struct model_info *info)
         json_array_foreach(levels, index, level)
             effort_set_add(&info->efforts, json_string_value(level));
     }
+}
+
+static int model_is_hidden(const json_t *entry)
+{
+    return model_route(entry) == &UNAVAILABLE;
+}
+
+int copilot_probe_model(struct provider *provider, const char *model, struct model_probe *probe)
+{
+    int result = openai_probe_model(provider, model, probe);
+    if (result == 0)
+        probe->entry_hidden = model_is_hidden;
+    return result;
 }
 
 int copilot_list_models(struct provider *provider, struct model_info **models, size_t *n_models,

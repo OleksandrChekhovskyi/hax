@@ -148,6 +148,7 @@ static const struct provider_def DEFS[] = {
         .extra_headers = "{\"Editor-Version\": \"hax/" HAX_VERSION "\","
                          " \"X-GitHub-Api-Version\": \"2026-08-01\"}",
         .parse_model = copilot_parse_model,
+        .probe_model = copilot_probe_model,
         .list_models = copilot_list_models,
         .resolve_account_url = copilot_account_url,
     },

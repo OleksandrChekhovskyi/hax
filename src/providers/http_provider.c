@@ -594,7 +594,10 @@ static const struct wire *resolve_wire(const struct provider_def *def, const cha
     const char *api = def->api ? def->api : "openai-completions";
     if (def->pinned) {
         /* Silently accepting the value would fake a switch the pin just refused. */
-        if (configured)
+        if (configured && def->require_model_route)
+            hax_warn("provider '%s': api comes from the model listing and cannot be changed",
+                     def->id);
+        else if (configured)
             hax_warn("provider '%s': api is pinned to %s — use model_apis for per-model "
                      "protocols, or a custom provider",
                      def->id, api);
@@ -858,6 +861,10 @@ static void resolve_wire_rules(struct http_provider *provider, const char *prefi
 {
     char *key = xasprintf("%s.model_apis", prefix);
     const json_t *node = config_json_node(key);
+    if (node && provider->require_model_route) {
+        hax_warn("%s is ignored; routes come from the model listing", key);
+        goto out;
+    }
     if (node && !json_is_object(node))
         hax_warn("%s must be a JSON object of pattern/dialect members — ignoring it", key);
     if (json_is_object(node)) {
@@ -879,6 +886,7 @@ static void resolve_wire_rules(struct http_provider *provider, const char *prefi
             provider->n_wire_rules++;
         }
     }
+out:
     free(key);
 }
 
@@ -910,11 +918,16 @@ static enum http_metadata_api resolve_metadata_api(const struct provider_def *de
 {
     const char *configured = config_scoped_str(prefix, "metadata_api");
     int parsed = metadata_api_parse(configured);
-    if (parsed >= 0)
-        return (enum http_metadata_api)parsed;
-    if (configured && *configured && strcasecmp(configured, "auto") != 0)
+    enum http_metadata_api fallback = def_metadata_api(def, wire);
+    if (parsed >= 0) {
+        if (!def->require_model_route || (enum http_metadata_api)parsed == fallback)
+            return (enum http_metadata_api)parsed;
+        hax_warn("provider '%s': metadata_api cannot change the dialect of the model listing",
+                 def->id);
+    } else if (configured && *configured && strcasecmp(configured, "auto") != 0) {
         hax_warn("unknown metadata_api '%s' (openai or anthropic) — using default", configured);
-    return def_metadata_api(def, wire);
+    }
+    return fallback;
 }
 
 /* A pure Messages provider offers only the efforts its dialect can express. A mixed provider
@@ -976,7 +989,8 @@ struct provider *http_provider_new(const struct provider_def *def)
     enum http_metadata_api metadata_api = resolve_metadata_api(def, wire, prefix);
     /* model_apis or api "catalog" declares a mixed-protocol gateway: catalog hints route models,
      * and every dialect's fields are live for the warn pass below. */
-    int routes_wires = strcasecmp(api, "catalog") == 0 || wire_rules_declared(prefix);
+    int routes_wires = !def->require_model_route &&
+                       (strcasecmp(api, "catalog") == 0 || wire_rules_declared(prefix));
 
     /* The Anthropic metadata dialect consumes `version` for its /models headers even when no
      * request wire would. */

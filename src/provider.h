@@ -159,7 +159,8 @@ struct model_info {
     int n_tiers;
     /* Accepted wire effort values, not provider-specific display labels. */
     struct effort_set efforts;
-    const struct model_route *route; /* static provider-defined route, NULL when unavailable */
+    /* Static route; NULL means unknown, a route with no api means the model cannot be served. */
+    const struct model_route *route;
 };
 
 /* Initialize `info` with all fields unknown. */
