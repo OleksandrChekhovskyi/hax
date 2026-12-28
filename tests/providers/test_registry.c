@@ -64,6 +64,14 @@ static void test_gateway_defs_registered(void)
     provider_availability_clear(&availability);
 }
 
+static void test_copilot_default_catalog(void)
+{
+    const struct provider_def *def = provider_find("github-copilot");
+    EXPECT(def != NULL);
+    if (def)
+        EXPECT_STR_EQ(provider_catalog_id(def), "github-copilot");
+}
+
 static void test_copilot_availability_uses_explicit_token(void)
 {
     const struct provider_def *def = provider_find("github-copilot");
@@ -346,6 +354,7 @@ int main(void)
     test_default_is_highest_priority();
     test_internal_providers_hidden();
     test_gateway_defs_registered();
+    test_copilot_default_catalog();
     test_copilot_availability_uses_explicit_token();
     test_def_json_literals_parse();
     test_autoselect_order();

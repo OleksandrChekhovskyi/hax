@@ -139,6 +139,7 @@ static const struct provider_def DEFS[] = {
         .id = "github-copilot",
         .display_name = "GitHub Copilot",
         .base_url = "https://api.githubcopilot.com",
+        .catalog_id = "github-copilot",
         .pinned = 1,
         .api_key_env = "COPILOT_GITHUB_TOKEN",
         .bearer_auth = 1,
