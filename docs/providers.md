@@ -26,6 +26,7 @@ keys in environment variables rather than command arguments or `config.json`.
 | `opencode-zen` | OpenCode's curated pay-as-you-go models. Set `OPENCODE_API_KEY`. |
 | `opencode-go` | OpenCode's model subscription. Set `OPENCODE_API_KEY`. |
 | `deepseek` | The DeepSeek API. Set `DEEPSEEK_API_KEY`. |
+| `github-copilot` | Your GitHub Copilot seat. Set `COPILOT_GITHUB_TOKEN`. |
 | `llama.cpp` | A local llama.cpp server. Start `llama-server`. |
 | `ollama` | A local Ollama server. Start `ollama serve` and choose a model. |
 
@@ -170,6 +171,19 @@ hax --provider=deepseek --model=deepseek-flash
 DeepSeek may train on what you send, code included, and stores it in China. Review its
 [privacy policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) and training
 opt-out before sending proprietary code.
+
+## GitHub Copilot
+
+```sh
+export COPILOT_GITHUB_TOKEN=...
+hax --provider=github-copilot
+```
+Set `COPILOT_GITHUB_TOKEN` to a GitHub user token that can make Copilot requests. As a starting
+point, GitHub documents a user-owned fine-grained personal access token with the **Copilot
+Requests** account permission for its CLI. A classic personal access token is not a substitute.
+
+If account discovery fails, check the token,your Copilot seat, and your organization's access policy.
+GitHub Enterprise Cloud data-residency hosts are not supported.
 
 ## llama.cpp
 

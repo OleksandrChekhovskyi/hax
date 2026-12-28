@@ -133,6 +133,11 @@ enum provider_cap {
  * not unsupported. */
 enum provider_cap provider_cap_listed(const json_t *list, const char *value);
 
+struct model_route {
+    const char *api;  /* wire dialect */
+    const char *path; /* request path relative to the account base URL */
+};
+
 /* Raw metadata reported by a provider for one model. Every field after `id` is optional;
  * model_info_init establishes the unknown sentinels. Resolved metadata belongs in model_meta.h. */
 struct model_info {
@@ -154,6 +159,7 @@ struct model_info {
     int n_tiers;
     /* Accepted wire effort values, not provider-specific display labels. */
     struct effort_set efforts;
+    const struct model_route *route; /* static provider-defined route, NULL when unavailable */
 };
 
 /* Initialize `info` with all fields unknown. */

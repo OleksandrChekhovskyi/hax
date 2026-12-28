@@ -40,6 +40,8 @@ struct provider_def {
                                  it; config-only defs get one only from providers.<id>.catalog_id */
     const char *metadata_api; /* /models dialect: "openai" (flat list) or "anthropic" (paged);
                                  NULL follows the default wire's family */
+    int bearer_auth;          /* use Bearer even for Messages (still sends anthropic-version) */
+    int require_model_route;  /* requests use the route reported by the live model listing */
     int send_cache_key;       /* prompt_cache_key default (0/1) */
     /* Responses system prompt placement: "instructions" or "developer"; NULL → instructions. */
     const char *system_message;
@@ -101,6 +103,9 @@ struct provider_def {
     /* Resolve model/effort defaults mirrored from live companion-tool state into owned
      * outputs; NULL leaves the provider without defaults. */
     void (*load_defaults)(char **default_model, char **default_effort);
+    /* Resolve a credential-specific base URL from a trusted service. Returns an owned URL or
+     * NULL after reporting an error; called only with a nonempty key. */
+    char *(*resolve_account_url)(const char *api_key);
     /* Reconcile live server state after endpoint resolution, before the provider is built: may
      * adopt or correct the active model from the running server, with `model_discovered`
      * marking a model read from transient server state that must not be persisted. Return

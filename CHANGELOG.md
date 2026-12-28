@@ -7,6 +7,11 @@ notes (see [docs/releasing.md](docs/releasing.md)).
 
 ## [Unreleased]
 
+### Added
+
+- `github-copilot` provider: set `COPILOT_GITHUB_TOKEN` to use the models available
+  to your GitHub Copilot seat.
+
 ## [0.8.0] - 2026-12-22
 
 ### Added
