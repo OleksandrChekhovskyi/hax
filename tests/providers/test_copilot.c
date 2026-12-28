@@ -1,12 +1,15 @@
 /* SPDX-License-Identifier: MIT */
+#include <jansson.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "harness.h"
+#include "item.h"
 #include "loopback.h"
 #include "model_meta.h"
+#include "provider.h"
 #include "xalloc.h"
 #include "providers/copilot.h"
 #include "providers/registry.h"

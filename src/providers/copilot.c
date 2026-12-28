@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 #include "providers/copilot.h"
 
+#include <jansson.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "diag.h"
 #include "effort.h"
+#include "provider.h"
 #include "xalloc.h"
 #include "providers/openai_models.h"
 #include "transport/http.h"
