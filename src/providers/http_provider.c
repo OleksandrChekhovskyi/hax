@@ -73,6 +73,8 @@ struct http_provider {
     struct wire_rule *wire_rules;
     size_t n_wire_rules;
     int catalog_wires;
+    int bearer_auth;
+    int require_model_route;
     char *version; /* anthropic-version; sent on Messages requests */
     int send_cache_key;
     enum responses_system_message system_message;
@@ -207,12 +209,13 @@ static char **build_headers(const struct http_provider *provider, const struct w
 
     char *auth = NULL;
     char *version = NULL;
-    if (wire == &WIRE_ANTHROPIC_MESSAGES) {
-        if (provider->api_key)
-            auth = xasprintf("x-api-key: %s", provider->api_key);
+    if (wire == &WIRE_ANTHROPIC_MESSAGES)
         version = xasprintf("anthropic-version: %s", provider->version);
-    } else if (provider->api_key) {
-        auth = xasprintf("Authorization: Bearer %s", provider->api_key);
+    if (provider->api_key) {
+        const char *scheme = wire == &WIRE_ANTHROPIC_MESSAGES && !provider->bearer_auth
+                                 ? "x-api-key: "
+                                 : "Authorization: Bearer ";
+        auth = xasprintf("%s%s", scheme, provider->api_key);
     }
 
     const char *fixed[5];
@@ -400,6 +403,34 @@ static int request_reads_metadata(const struct http_provider *provider)
            provider->wire != &WIRE_OPENAI_RESPONSES;
 }
 
+static const struct model_route *lookup_model_route(struct provider *base, const char *model,
+                                                    char **error, http_tick_cb tick,
+                                                    void *tick_user)
+{
+    struct model_info report;
+    model_info_init(&report);
+    const struct model_route *route = NULL;
+    if (model_meta_snapshot(base, &report) && report.id && strcmp(report.id, model) == 0)
+        route = report.route;
+    model_info_clear(&report);
+    if (route)
+        return route;
+
+    struct model_info *models = NULL;
+    size_t count = 0;
+    if (base->list_models(base, &models, &count, error, tick, tick_user) == 0) {
+        for (size_t i = 0; i < count; i++) {
+            if (strcmp(models[i].id, model) == 0) {
+                route = models[i].route;
+                model_meta_store(base, &models[i]);
+                break;
+            }
+        }
+    }
+    model_info_free(models, count);
+    return route;
+}
+
 static int http_provider_stream(struct provider *base, const struct context *context,
                                 const char *model, stream_cb callback, void *callback_user,
                                 http_tick_cb tick, void *tick_user)
@@ -407,11 +438,33 @@ static int http_provider_stream(struct provider *base, const struct context *con
     struct http_provider *provider = (struct http_provider *)base;
     /* Bounded: a router-autoload probe can take minutes, and the request waits for that model
      * anyway. */
-    if (request_reads_metadata(provider))
+    if (provider->require_model_route) {
+        model_meta_wait_ms(base, MODEL_META_WAIT_MS, tick, tick_user);
+        if (tick && tick(tick_user))
+            return -1;
+    } else if (request_reads_metadata(provider)) {
         model_meta_wait_ms(base, MODEL_META_WAIT_MS, NULL, NULL);
-    const struct wire *wire = resolve_model_wire(provider, model);
+    }
+    char *message = NULL;
+    const struct model_route *route = NULL;
+    const struct wire *wire = NULL;
+    if (provider->require_model_route) {
+        route = lookup_model_route(base, model, &message, tick, tick_user);
+        if (tick && tick(tick_user)) {
+            free(message);
+            return -1;
+        }
+        if (route && route->api)
+            wire = wire_find(route->api);
+        if (!wire && !message)
+            message = xasprintf("model %s is not enabled or has no supported endpoint on %s", model,
+                                base->name);
+    } else {
+        wire = resolve_model_wire(provider, model);
+    }
     if (!wire) {
-        char *message = xasprintf("model %s needs a protocol hax does not support", model);
+        if (!message)
+            message = xasprintf("model %s needs a protocol hax does not support", model);
         struct stream_event error = {.kind = EV_ERROR, .u.error = {.message = message}};
         callback(&error, callback_user);
         free(message);
@@ -473,8 +526,9 @@ static int http_provider_stream(struct provider *base, const struct context *con
     if (!body)
         return -1;
 
-    char *endpoint =
-        wire == provider->wire ? NULL : xasprintf("%s%s", provider->base_url, wire->path);
+    char *endpoint = route                    ? xasprintf("%s%s", provider->base_url, route->path)
+                     : wire != provider->wire ? xasprintf("%s%s", provider->base_url, wire->path)
+                                              : NULL;
     struct stream_retry request = {
         .endpoint = endpoint ? endpoint : provider->endpoint,
         .body = body,
@@ -540,7 +594,10 @@ static const struct wire *resolve_wire(const struct provider_def *def, const cha
     const char *api = def->api ? def->api : "openai-completions";
     if (def->pinned) {
         /* Silently accepting the value would fake a switch the pin just refused. */
-        if (configured)
+        if (configured && def->require_model_route)
+            hax_warn("provider '%s': api comes from the model listing and cannot be changed",
+                     def->id);
+        else if (configured)
             hax_warn("provider '%s': api is pinned to %s — use model_apis for per-model "
                      "protocols, or a custom provider",
                      def->id, api);
@@ -804,6 +861,10 @@ static void resolve_wire_rules(struct http_provider *provider, const char *prefi
 {
     char *key = xasprintf("%s.model_apis", prefix);
     const json_t *node = config_json_node(key);
+    if (node && provider->require_model_route) {
+        hax_warn("%s is ignored; routes come from the model listing", key);
+        goto out;
+    }
     if (node && !json_is_object(node))
         hax_warn("%s must be a JSON object of pattern/dialect members — ignoring it", key);
     if (json_is_object(node)) {
@@ -825,6 +886,7 @@ static void resolve_wire_rules(struct http_provider *provider, const char *prefi
             provider->n_wire_rules++;
         }
     }
+out:
     free(key);
 }
 
@@ -856,11 +918,16 @@ static enum http_metadata_api resolve_metadata_api(const struct provider_def *de
 {
     const char *configured = config_scoped_str(prefix, "metadata_api");
     int parsed = metadata_api_parse(configured);
-    if (parsed >= 0)
-        return (enum http_metadata_api)parsed;
-    if (configured && *configured && strcasecmp(configured, "auto") != 0)
+    enum http_metadata_api fallback = def_metadata_api(def, wire);
+    if (parsed >= 0) {
+        if (!def->require_model_route || (enum http_metadata_api)parsed == fallback)
+            return (enum http_metadata_api)parsed;
+        hax_warn("provider '%s': metadata_api cannot change the dialect of the model listing",
+                 def->id);
+    } else if (configured && *configured && strcasecmp(configured, "auto") != 0) {
         hax_warn("unknown metadata_api '%s' (openai or anthropic) — using default", configured);
-    return def_metadata_api(def, wire);
+    }
+    return fallback;
 }
 
 /* A pure Messages provider offers only the efforts its dialect can express. A mixed provider
@@ -922,7 +989,8 @@ struct provider *http_provider_new(const struct provider_def *def)
     enum http_metadata_api metadata_api = resolve_metadata_api(def, wire, prefix);
     /* model_apis or api "catalog" declares a mixed-protocol gateway: catalog hints route models,
      * and every dialect's fields are live for the warn pass below. */
-    int routes_wires = strcasecmp(api, "catalog") == 0 || wire_rules_declared(prefix);
+    int routes_wires = !def->require_model_route &&
+                       (strcasecmp(api, "catalog") == 0 || wire_rules_declared(prefix));
 
     /* The Anthropic metadata dialect consumes `version` for its /models headers even when no
      * request wire would. */
@@ -933,7 +1001,7 @@ struct provider *http_provider_new(const struct provider_def *def)
     unsigned classes = wire == &WIRE_ANTHROPIC_MESSAGES ? PROVIDER_FIELD_ANTHROPIC
                        : wire == &WIRE_OPENAI_RESPONSES ? PROVIDER_FIELD_OPENAI_RESPONSES
                                                         : PROVIDER_FIELD_OPENAI_CHAT;
-    if (routes_wires)
+    if (routes_wires || def->require_model_route)
         classes |= PROVIDER_FIELD_OPENAI | PROVIDER_FIELD_ANTHROPIC;
     if (!def->auth_source)
         classes |= PROVIDER_FIELD_KEYED | (def->pinned ? 0 : PROVIDER_FIELD_UNPINNED);
@@ -944,10 +1012,14 @@ struct provider *http_provider_new(const struct provider_def *def)
 
     const char *configured_base = config_scoped_str(prefix, "base_url");
     /* Silently accepting the key would fake a redirect the pin just refused. */
-    if (def->pinned && configured_base && *configured_base)
-        hax_warn("provider '%s': base_url is pinned to %s — use a custom provider for "
-                 "another endpoint",
-                 name, def->base_url);
+    if (def->pinned && configured_base && *configured_base) {
+        if (def->resolve_account_url)
+            hax_warn("provider '%s': base_url comes from your account and cannot be changed", name);
+        else
+            hax_warn("provider '%s': base_url is pinned to %s — use a custom provider for "
+                     "another endpoint",
+                     name, def->base_url);
+    }
     char *base_url = def_base_url(def);
     if (!base_url) {
         char *key = xasprintf("%s.base_url", prefix);
@@ -978,18 +1050,34 @@ struct provider *http_provider_new(const struct provider_def *def)
         return NULL;
     }
 
-    struct http_provider *provider = xcalloc(1, sizeof(*provider));
-    provider->base_url = base_url;
-    provider->config_prefix = prefix;
-    provider->auth = auth;
-    if (!provider->auth.ops) {
+    const char *api_key = NULL;
+    if (!auth.ops) {
         const char *api_key_env =
             def->pinned ? def->api_key_env : config_scoped_str(prefix, "api_key_env");
         if (!def->pinned && (!api_key_env || !*api_key_env))
             api_key_env = def->api_key_env;
-        const char *api_key = provider_api_key(prefix, api_key_env);
-        provider->api_key = api_key ? xstrdup(api_key) : NULL;
+        api_key = provider_api_key(prefix, api_key_env);
     }
+    if (def->resolve_account_url) {
+        free(base_url);
+        if (!api_key)
+            hax_err("provider '%s': set %s before connecting", name, def->api_key_env);
+        base_url = api_key ? def->resolve_account_url(api_key) : NULL;
+        if (!base_url) {
+            if (auth.ops)
+                auth.ops->destroy(auth.state);
+            free(prefix);
+            return NULL;
+        }
+    }
+
+    struct http_provider *provider = xcalloc(1, sizeof(*provider));
+    provider->base_url = base_url;
+    provider->config_prefix = prefix;
+    provider->auth = auth;
+    provider->api_key = api_key ? xstrdup(api_key) : NULL;
+    provider->bearer_auth = def->bearer_auth;
+    provider->require_model_route = def->require_model_route;
     provider->name = xstrdup(resolve_display_name(def, prefix));
     const char *catalog_id = provider_catalog_id(def);
     provider->catalog_id = catalog_id ? xstrdup(catalog_id) : NULL;

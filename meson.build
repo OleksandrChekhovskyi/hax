@@ -127,6 +127,7 @@ sources = files(
     'src/providers/codex_auth.c',
     'src/providers/codex_login.c',
     'src/providers/codex_settings.c',
+    'src/providers/copilot.c',
     'src/providers/deepseek.c',
     'src/providers/provider_config.c',
     'src/providers/http_provider.c',

@@ -64,6 +64,38 @@ static void test_gateway_defs_registered(void)
     provider_availability_clear(&availability);
 }
 
+static void test_copilot_default_catalog(void)
+{
+    const struct provider_def *def = provider_find("github-copilot");
+    EXPECT(def != NULL);
+    if (def)
+        EXPECT_STR_EQ(provider_catalog_id(def), "github-copilot");
+}
+
+static void test_copilot_availability_uses_explicit_token(void)
+{
+    const struct provider_def *def = provider_find("github-copilot");
+    EXPECT(def != NULL);
+    if (!def)
+        return;
+    struct provider_availability availability;
+    setenv("GH_TOKEN", "unrelated", 1);
+    provider_prepare_availability(def, &availability);
+    EXPECT(!availability.available);
+    EXPECT(availability.reason != NULL);
+    if (availability.reason)
+        EXPECT_STR_EQ(availability.reason, "COPILOT_GITHUB_TOKEN not set");
+    provider_availability_clear(&availability);
+    unsetenv("GH_TOKEN");
+
+    setenv("COPILOT_GITHUB_TOKEN", "explicit", 1);
+    provider_prepare_availability(def, &availability);
+    EXPECT(availability.available);
+    EXPECT(availability.url == NULL);
+    provider_availability_clear(&availability);
+    unsetenv("COPILOT_GITHUB_TOKEN");
+}
+
 /* Def JSON literals are C-escaped by hand; a malformed one is dropped with only a runtime warning,
  * silently losing headers or body members an endpoint may require. */
 static void test_def_json_literals_parse(void)
@@ -322,6 +354,8 @@ int main(void)
     test_default_is_highest_priority();
     test_internal_providers_hidden();
     test_gateway_defs_registered();
+    test_copilot_default_catalog();
+    test_copilot_availability_uses_explicit_token();
     test_def_json_literals_parse();
     test_autoselect_order();
     test_former_id_canonicalized();

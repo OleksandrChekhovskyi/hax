@@ -210,6 +210,26 @@ static void test_metadata_api_override(void)
     EXPECT(config_load(NULL) == 0);
 }
 
+static void test_listing_routed_provider_ignores_incompatible_config(void)
+{
+    struct provider_def def = {
+        .id = "x", .base_url = "http://example.invalid", .pinned = 1, .require_model_route = 1};
+    EXPECT(config_load("{\"providers\": {\"x\": {\"metadata_api\": \"anthropic\","
+                       " \"model_apis\": {\"*\": \"openai-responses\"}}}}") == 0);
+    unsigned long diagnostics_before = hax_diag_sequence();
+    struct provider *provider = http_provider_new(&def);
+    EXPECT(provider != NULL);
+    EXPECT(hax_diag_sequence() == diagnostics_before + 2);
+    if (provider) {
+        EXPECT(provider->list_models == openai_list_models);
+        char **headers = http_provider_metadata_headers(provider);
+        EXPECT(!headers_have_version(headers));
+        string_array_free(headers);
+        provider->destroy(provider);
+    }
+    EXPECT(config_load(NULL) == 0);
+}
+
 static void refine_nothing(const json_t *entry, struct model_info *out)
 {
     (void)entry;
@@ -1277,6 +1297,7 @@ int main(void)
     test_messages_efforts_follow_thinking_mode();
     test_api_override_moves_wire();
     test_metadata_api_override();
+    test_listing_routed_provider_ignores_incompatible_config();
     test_parse_model_probes_listing();
     test_model_wire_routing();
     test_messages_defaults_follow_def();

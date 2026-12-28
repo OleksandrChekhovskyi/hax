@@ -109,6 +109,8 @@ static void report_fill_unknown(struct model_info *report, const struct model_in
     }
     if (!report->efforts.known)
         report->efforts = retained->efforts;
+    if (!report->route)
+        report->route = retained->route;
     if (!report->description && retained->description)
         report->description = xstrdup(retained->description);
 }
@@ -295,7 +297,7 @@ static int model_info_has_details(const struct model_info *info)
            info->image_input != PROVIDER_CAP_UNKNOWN || info->tools != PROVIDER_CAP_UNKNOWN ||
            info->efforts.known || info->cost_input >= 0 || info->cost_output >= 0 ||
            info->cost_cache_read >= 0 || info->cost_cache_write >= 0 ||
-           info->cost_cache_write_1h >= 0 || info->n_tiers > 0;
+           info->cost_cache_write_1h >= 0 || info->n_tiers > 0 || info->route;
 }
 
 void model_meta_store(struct provider *provider, const struct model_info *info)

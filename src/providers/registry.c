@@ -15,6 +15,7 @@
 #include "providers/codex.h"
 #include "providers/codex_auth.h"
 #include "providers/codex_settings.h"
+#include "providers/copilot.h"
 #include "providers/deepseek.h"
 #include "providers/http_provider.h"
 #include "providers/llamacpp.h"
@@ -133,6 +134,24 @@ static const struct provider_def DEFS[] = {
         .reasoning_required = 1,
         .parse_model = deepseek_parse_model,
         .query_usage = deepseek_query_usage,
+    },
+    {
+        .id = "github-copilot",
+        .display_name = "GitHub Copilot",
+        .base_url = "https://api.githubcopilot.com",
+        .catalog_id = "github-copilot",
+        .pinned = 1,
+        .api_key_env = "COPILOT_GITHUB_TOKEN",
+        .bearer_auth = 1,
+        .require_model_route = 1,
+        .system_message = "developer",
+        .strict_signatures = 1,
+        .extra_headers = "{\"Editor-Version\": \"hax/" HAX_VERSION "\","
+                         " \"X-GitHub-Api-Version\": \"2026-08-01\"}",
+        .parse_model = copilot_parse_model,
+        .probe_model = copilot_probe_model,
+        .list_models = copilot_list_models,
+        .resolve_account_url = copilot_account_url,
     },
     /* Local servers. */
     {
